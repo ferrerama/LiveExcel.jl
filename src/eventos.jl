@@ -3,6 +3,10 @@
 # La llamada llega por un hilo de Windows ajeno a Julia y Excel se queda esperando a que
 # termine. Por eso solo despierta a una tarea de Julia (uv_async_send) y regresa; la tarea
 # lee el rango y, si cambió, llama a la función del usuario.
+#
+# Si el cambio lo causó esa misma función, no se avisa: se llamaría a sí misma sin fin. Para
+# saberlo, COM da a cada llamada un identificador de origen, y el evento que provoca una
+# llamada nuestra trae el mismo. Lo que alguien escriba a mano mientras tanto trae otro.
 
 const IID_IUnknown = GUID(0, 0, 0, (0xC0, 0, 0, 0, 0, 0, 0, 0x46))
 const IID_HojaEventos = GUID(0x00024411, 0, 0, (0xC0, 0, 0, 0, 0, 0, 0, 0x46))
@@ -11,14 +15,31 @@ const IID_Conexiones = GUID(0xB196B284, 0xBAB4, 0x101A,
 
 const CAMBIO, CALCULO = Int32(0x609), Int32(0x117)      # Worksheet_Change y _Calculate
 
-"Lo que Excel ve como nuestro objeto: la vtable y a quién despertar."
+"Lo que Excel ve como nuestro objeto: la vtable, y detrás lo que usa el evento."
 struct Oyente
     vtable::Ptr{Ptr{Cvoid}}
-    aviso::Ptr{Cvoid}
+    aviso::Ptr{Cvoid}       # a quién despertar
+    ajenos::Int             # cambios que no causó la función del usuario
+    propia::GUID            # origen de la llamada en curso de esa función, o nulo
+    origen::GUID            # origen del evento que llega
+end
+lugar_de(yo, campo::Symbol) = (i = Base.fieldindex(Oyente, campo);
+    Ptr{fieldtype(Oyente, i)}(yo + fieldoffset(Oyente, i)))
+origen_actual(p::Ptr{GUID}) =
+    ccall((:CoGetCurrentLogicalThreadId, "ole32"), stdcall, Int32, (Ptr{GUID},), p)
+
+"Marca la llamada a Excel como hecha por la función de un vigilante."
+function marcar_propia(yo::Ptr{Oyente})
+    yo == C_NULL || origen_actual(lugar_de(yo, :propia))
+    nothing
+end
+function desmarcar_propia(yo::Ptr{Oyente})
+    yo == C_NULL || unsafe_store!(lugar_de(yo, :propia), IID_NULO)
+    nothing
 end
 
 # Estas siete funciones no reservan memoria ni llaman a Excel. El objeto no se libera
-# (16 bytes por vigilante), así que contar referencias no hace falta.
+# (56 bytes por vigilante), así que contar referencias no hace falta.
 function oyente_interfaz(yo::Ptr{Cvoid}, iid::Ptr{GUID}, r::Ptr{Ptr{Cvoid}})::Int32
     g = unsafe_load(iid)
     si = g === IID_IUnknown || g === IID_IDispatch || g === IID_HojaEventos
@@ -36,7 +57,11 @@ oyente_nombres(::Ptr{Cvoid}, ::Ptr{Cvoid}, ::Ptr{Cvoid}, ::UInt32, ::UInt32, ::P
 function oyente_evento(yo::Ptr{Cvoid}, id::Int32, ::Ptr{Cvoid}, ::UInt32, ::UInt16,
     ::Ptr{Cvoid}, ::Ptr{Cvoid}, ::Ptr{Cvoid}, ::Ptr{Cvoid})::Int32
     if id == CAMBIO || id == CALCULO
-        ccall(:uv_async_send, Int32, (Ptr{Cvoid},), unsafe_load(Ptr{Oyente}(yo)).aviso)
+        origen_actual(lugar_de(yo, :origen))
+        o = unsafe_load(Ptr{Oyente}(yo))
+        o.origen === o.propia && return Int32(0)
+        unsafe_store!(lugar_de(yo, :ajenos), o.ajenos + 1)
+        ccall(:uv_async_send, Int32, (Ptr{Cvoid},), o.aviso)
     end
     Int32(0)
 end
@@ -65,8 +90,14 @@ mutable struct Vigilante
     aviso::Base.AsyncCondition
     punto::Ptr{Cvoid}       # la conexión con la hoja
     recibo::UInt32
+    yo::Ptr{Oyente}
     tarea::Task
-    Vigilante(lugar) = new(lugar, Base.AsyncCondition(), C_NULL, 0)
+    function Vigilante(lugar)
+        aviso = Base.AsyncCondition()
+        yo = Ptr{Oyente}(Libc.malloc(sizeof(Oyente)))
+        unsafe_store!(yo, Oyente(vtable(), aviso.handle, 0, IID_NULO, IID_NULO))
+        new(lugar, aviso, C_NULL, 0, yo)
+    end
 end
 const VIGILANTES = Dict{String,Vigilante}()
 
@@ -79,8 +110,7 @@ function conectar(v::Vigilante, hoja::Objeto)
         (Ptr{Cvoid}, Ptr{GUID}, Ptr{Ptr{Cvoid}}), c[], Ref(IID_HojaEventos), p))
     soltar(c[])
     revisar(hr)
-    yo = Ptr{Oyente}(Libc.malloc(sizeof(Oyente)))
-    unsafe_store!(yo, Oyente(vtable(), v.aviso.handle))
+    yo = v.yo
     GC.@preserve recibo begin
         f, q, r = metodo(p[], 5), p[], Base.unsafe_convert(Ptr{UInt32}, recibo)
         hr = insistir(() -> @sin_frenar ccall(f, stdcall, Int32,
@@ -102,6 +132,8 @@ Llama a `f(valor)` cada vez que cambia el valor de `rango`, también si es por u
 
 Funciona mientras Julia siga abierta; en un programa suelto, termina con `wait(...)`.
 Volver a vigilar el mismo rango reemplaza al anterior.
+
+`f` puede escribir en el rango que vigila: sus propios cambios no la vuelven a llamar.
 """
 function al_cambiar(f, r::Objeto)
     lugar = pedir(r, :Address, External=true)
@@ -126,10 +158,17 @@ function vigilar(f, v, r, anterior)
         try
             pendiente ? sleep(0.2) : wait(v.aviso)
             pendiente = false
+            ajenos = unsafe_load(lugar_de(v.yo, :ajenos))
             nuevo = r.Value
             isequal(nuevo, anterior) && continue
             anterior = nuevo
-            Base.invokelatest(f, nuevo)
+            try
+                task_local_storage(() -> Base.invokelatest(f, nuevo), :ExcelVivo, v.yo)
+            finally
+                # Lo que f cambió en el rango ya está visto, salvo que alguien más escribiera.
+                x = r.Value
+                unsafe_load(lugar_de(v.yo, :ajenos)) == ajenos && (anterior = x)
+            end
         catch e
             isopen(v) || break
             if e isa ErrorCOM && ocupado(e.codigo)

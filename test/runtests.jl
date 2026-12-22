@@ -109,6 +109,38 @@ try
             @test espera(() -> !isopen(v3))             # se borró la hoja
             wait(v3); @test isempty(ExcelVivo.VIGILANTES)
         end
+        @testset "sin ciclos" begin
+            e = wb.Worksheets.Add(); a = e.Range("A1"); b = e.Range("B1"); c = e.Range("C1:C2")
+            espera(f) = (t = time(); while !f() && time() - t < 5; sleep(0.01); end; f())
+            quieto(n) = (sleep(0.6); n[])
+            # Escribe en su propio rango un valor distinto cada vez.
+            n = Ref(0); v = al_cambiar(x -> (n[] += 1; a.Value = x + 1), a)
+            a.Value = 10; @test espera(() -> a.Value === 11.0); @test quieto(n) == 1
+            a.Value = 20; @test espera(() -> a.Value === 21.0); @test quieto(n) == 2
+            e.Range("Z1").Value = 1; @test quieto(n) == 2
+            a.Value = 11; @test espera(() -> a.Value === 12.0); @test quieto(n) == 3
+            close(v)
+            # Ciclo por una fórmula: C2 depende de D1, y la función escribe D1.
+            e.Range("C2").Formula = "=D1+1"
+            m = Ref(0); v = al_cambiar(x -> (m[] += 1; e.Range("D1").Value = sum(skipmissing(x))), c)
+            e.Range("C1").Value = 5; @test espera(() -> m[] == 1); @test quieto(m) == 1
+            close(v)
+            # Alguien escribe mientras la función trabaja: ese cambio no se pierde.
+            vistos = []; v = al_cambiar(b) do x
+                push!(vistos, x); b.Value = x * 100; sleep(0.5)
+            end
+            b.Value = 1; espera(() -> b.Value === 100.0); b.Value = 2
+            @test espera(() -> b.Value === 200.0); sleep(0.8)
+            @test vistos == [1.0, 2.0]
+            # Si la función falla después de escribir, tampoco se repite.
+            close(v); k = Ref(0)
+            @test_logs (:error,) match_mode = :any begin
+                v = al_cambiar(x -> (k[] += 1; b.Value = x + 1; error("a propósito")), b)
+                b.Value = 7; espera(() -> k[] == 1); sleep(0.6)
+            end
+            @test k[] == 1 && b.Value == 8
+            close(v)
+        end
         @testset "memoria" begin
             for _ in 1:3000; h.Range("A1").Font; end
             GC.gc(); GC.gc(); @test h.Range("B2").Value == 1

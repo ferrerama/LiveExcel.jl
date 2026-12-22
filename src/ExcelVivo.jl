@@ -354,10 +354,13 @@ function invocar_una(ptr, id, clase, vs, ids)
         p1, p2 = Base.unsafe_convert(Ptr{GUID}, iid), Base.unsafe_convert(Ptr{DispParams}, dp)
         p3, p4 = Base.unsafe_convert(Ptr{Variant}, res), Base.unsafe_convert(Ptr{ExcepInfo}, ex)
         p5 = Base.unsafe_convert(Ptr{UInt32}, malo)
+        yo = get(task_local_storage(), :ExcelVivo, C_NULL)      # ver eventos.jl
+        marcar_propia(Ptr{Oyente}(yo))
         hr = @sin_frenar ccall(f, stdcall, Int32,
             (Ptr{Cvoid}, Int32, Ptr{GUID}, UInt32, UInt16, Ptr{DispParams}, Ptr{Variant},
                 Ptr{ExcepInfo}, Ptr{UInt32}),
             ptr, i, p1, 0x00000409, c, p2, p3, p4, p5)
+        desmarcar_propia(Ptr{Oyente}(yo))
     end
     hr, res[], ex[]
 end

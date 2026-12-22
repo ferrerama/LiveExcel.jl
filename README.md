@@ -50,7 +50,9 @@ Varios cambios muy seguidos pueden llegar juntos, siempre con el último valor.
 - `close(v)` deja de vigilar. Vigilar de nuevo el mismo rango reemplaza al anterior.
 - Si la función falla, muestra el error y sigue vigilando.
 - Al cerrar el libro o borrar la hoja, deja de vigilar solo.
-- La función no debe escribir en el rango que vigila: se llamaría otra vez a sí misma.
+- La función puede escribir en el rango que vigila: sus propios cambios no la vuelven a llamar,
+  tampoco a través de una fórmula. Lo que alguien escriba a mano mientras tanto sí cuenta.
+- Dos vigilantes que se escriben el uno al otro sí pueden dar vueltas, como en VBA.
 
 ## Diferencias con VBA
 
