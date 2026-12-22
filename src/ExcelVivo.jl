@@ -3,7 +3,7 @@ module ExcelVivo
 
 using Dates
 
-export excel, poner, tabla, pedir, constante, omitido, ErrorExcel, ErrorCOM
+export excel, poner, tabla, pedir, al_cambiar, constante, omitido, ErrorExcel, ErrorCOM
 
 # ---------------------------------------------------------------- tipos de Windows
 
@@ -330,16 +330,34 @@ function entregar(v::Variant)
     end
 end
 
+"""
+Deja correr al recolector de memoria mientras Excel responde. Sin esto habría bloqueo mutuo:
+Excel espera a que Julia atienda un evento, y Julia, a que Excel termine esta llamada.
+La llamada debe llevar solo punteros y números ya preparados.
+"""
+macro sin_frenar(llamada)
+    quote
+        estado = ccall(:jl_gc_safe_enter, Int8, ())
+        r = $(esc(llamada))
+        ccall(:jl_gc_safe_leave, Cvoid, (Int8,), estado)
+        r
+    end
+end
+
 function invocar_una(ptr, id, clase, vs, ids)
     res = Ref(Variant(VT_EMPTY))
     ex = Ref(ExcepInfo(0, 0, C_NULL, C_NULL, C_NULL, 0, C_NULL, C_NULL, 0))
-    malo = Ref{UInt32}(0)
-    GC.@preserve vs ids begin
-        dp = Ref(DispParams(pointer(vs), pointer(ids), length(vs), length(ids)))
-        hr = ccall(metodo(ptr, 6), stdcall, Int32,
+    malo, iid = Ref{UInt32}(0), Ref(IID_NULO)
+    dp = Ref(DispParams(pointer(vs), pointer(ids), length(vs), length(ids)))
+    GC.@preserve vs ids res ex malo iid dp begin
+        f, i, c = metodo(ptr, 6), Int32(id), UInt16(clase)
+        p1, p2 = Base.unsafe_convert(Ptr{GUID}, iid), Base.unsafe_convert(Ptr{DispParams}, dp)
+        p3, p4 = Base.unsafe_convert(Ptr{Variant}, res), Base.unsafe_convert(Ptr{ExcepInfo}, ex)
+        p5 = Base.unsafe_convert(Ptr{UInt32}, malo)
+        hr = @sin_frenar ccall(f, stdcall, Int32,
             (Ptr{Cvoid}, Int32, Ptr{GUID}, UInt32, UInt16, Ptr{DispParams}, Ptr{Variant},
                 Ptr{ExcepInfo}, Ptr{UInt32}),
-            ptr, id, Ref(IID_NULO), 1033, clase, dp, res, ex, malo)
+            ptr, i, p1, 0x00000409, c, p2, p3, p4, p5)
     end
     hr, res[], ex[]
 end
@@ -658,5 +676,10 @@ function excel(; nuevo=false)
     cargar_constantes(xl)
     xl
 end
+
+
+# ---------------------------------------------------------------- eventos
+
+include("eventos.jl")
 
 end

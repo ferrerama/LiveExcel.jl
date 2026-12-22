@@ -86,6 +86,29 @@ try
             t.Range("R1:S1").Value = ["x" "x"]; t.Range("R2:S2").Value = [1 2]
             @test_throws ErrorException tabla(t.Range("R1:S2"))
         end
+        @testset "eventos" begin
+            espera(f) = (t = time(); while !f() && time() - t < 5; sleep(0.01); end; f())
+            e = wb.Worksheets.Add(); r = e.Range("B1:B3"); d = e.Range("D1")
+            veces = Ref(0)
+            v = al_cambiar(x -> (veces[] += 1; d.Value = sum(skipmissing(x))), r)
+            e.Range("B2").Value = 5
+            @test espera(() -> d.Value === 5.0)
+            n = veces[]; e.Range("A9").Value = 1; sleep(0.3)
+            @test veces[] == n                          # otra celda no avisa
+            e.Range("B3").Formula = "=A9*2"; e.Range("A9").Value = 10
+            @test espera(() -> d.Value === 25.0)        # por fórmula
+            for i in 1:1000                             # sin bloqueo con el recolector
+                e.Range("B1").Value = i
+                i % 50 == 0 && (GC.gc(false); yield())
+            end
+            @test espera(() -> d.Value === 1025.0)
+            v2 = al_cambiar(identity, r)
+            @test !isopen(v) && isopen(v2)              # el mismo rango: reemplaza
+            close(v2); @test !isopen(v2)
+            v3 = al_cambiar(identity, r); e.Delete()
+            @test espera(() -> !isopen(v3))             # se borró la hoja
+            wait(v3); @test isempty(ExcelVivo.VIGILANTES)
+        end
         @testset "memoria" begin
             for _ in 1:3000; h.Range("A1").Font; end
             GC.gc(); GC.gc(); @test h.Range("B2").Value == 1

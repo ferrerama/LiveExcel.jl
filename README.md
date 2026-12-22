@@ -35,13 +35,30 @@ h.Cells(h.Rows.Count, 1).End(constante(:xlUp)).Row
 h.Range("A1:B3").Sort(Key1=h.Range("A1"), Order1=constante(:xlDescending))
 ```
 
+## Recalcular solo: `al_cambiar`
+
+```julia
+v = al_cambiar(h.Range("B1:B5")) do x
+    h.Range("D1").Value = sum(skipmissing(x))
+end
+```
+
+Cada vez que cambia `B1:B5`, a mano o por una fórmula, Excel avisa y Julia corre la función.
+Varios cambios muy seguidos pueden llegar juntos, siempre con el último valor.
+
+- Julia debe seguir abierta; un programa que no deja la consola abierta termina con `wait(v)`.
+- `close(v)` deja de vigilar. Vigilar de nuevo el mismo rango reemplaza al anterior.
+- Si la función falla, muestra el error y sigue vigilando.
+- Al cerrar el libro o borrar la hoja, deja de vigilar solo.
+- La función no debe escribir en el rango que vigila: se llamaría otra vez a sí misma.
+
 ## Diferencias con VBA
 
 - Los métodos siempre llevan paréntesis: `wb.Save()`.
 - `r.Address` ya regresa el texto; con argumentos es `pedir(r, :Address, false, false)`.
 - Una celda vacía es `missing`, una fecha es `DateTime` y un error es `ErrorExcel` (`#N/A`).
 - `NaN` e `Inf` no existen en Excel: quedan como `#NUM!`.
-- Excel no avisa a Julia de los cambios (sin eventos): se ven al volver a leer.
+- De los eventos de Excel solo hay avisos de cambio, con `al_cambiar`.
 
 Es mucho más rápido pasar una matriz de una vez que ir celda por celda.
 
