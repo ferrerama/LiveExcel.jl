@@ -3,7 +3,7 @@ module ExcelVivo
 
 using Dates
 
-export excel, poner, tabla, pedir, al_cambiar, constante, omitido, ErrorExcel, ErrorCOM
+export excel, libro, poner, tabla, pedir, al_cambiar, constante, omitido, ErrorExcel, ErrorCOM
 
 # ---------------------------------------------------------------- tipos de Windows
 
@@ -638,6 +638,7 @@ function desde_ventana(w)
     hr < 0 || r[] == C_NULL ? nothing : Objeto(r[]).Application
 end
 
+"El Excel que ya está abierto, o `nothing`."
 function activo()
     r = Ref{Ptr{Cvoid}}(C_NULL)
     hr = ccall((:GetActiveObject, "oleaut32"), stdcall, Int32,
@@ -656,7 +657,7 @@ function activo()
         x === nothing || return x
         w = buscar(C_NULL, "XLMAIN", w)
     end
-    error("no hay un Excel abierto; excel(nuevo=true) abre uno")
+    nothing
 end
 
 function abrir()
@@ -670,14 +671,43 @@ end
 """
     excel(; nuevo=false)
 
-El Excel que está abierto. Con `nuevo=true` abre otro, aparte y oculto (`xl.Visible = true`).
+El Excel que está abierto; si no hay ninguno, lo abre con un libro en blanco.
+Con `nuevo=true` abre otro, aparte y oculto (`xl.Visible = true`).
 """
-function excel(; nuevo=false)
+excel(; nuevo=false) = obtener(nuevo, true)
+
+function obtener(nuevo, en_blanco)
     Sys.iswindows() || error("ExcelVivo solo funciona en Windows, con Excel instalado")
     iniciar_com()
     xl = nuevo ? abrir() : activo()
+    if !nuevo && (xl === nothing || !xl.Visible)
+        # Oculto y sin libros: es el que cerraste con la X mientras Julia lo usaba, y sirve.
+        # Oculto y con libros es de otro programa: no se toca.
+        (xl === nothing || xl.Workbooks.Count > 0) && (xl = abrir())
+        # UserControl: queda abierto al salir de Julia, como si lo abrieras a mano.
+        xl.Visible = true
+        xl.UserControl = true
+        en_blanco && xl.Workbooks.Add()
+    end
     cargar_constantes(xl)
     xl
+end
+
+"""
+    libro(joinpath(@__DIR__, "ventas.xlsx"))
+
+El libro de ese archivo: lo usa si ya está abierto, lo abre si existe y, si no, lo crea.
+También abre Excel si hace falta.
+"""
+function libro(ruta; xl=obtener(false, false))
+    ruta = replace(abspath(ruta), '/' => '\\')
+    for wb in xl.Workbooks
+        lowercase(wb.FullName) == lowercase(ruta) && return wb
+    end
+    isfile(ruta) && return xl.Workbooks.Open(ruta)
+    wb = xl.Workbooks.Add()
+    wb.SaveAs(ruta; FileFormat=constante(:xlOpenXMLWorkbook))
+    wb
 end
 
 

@@ -68,6 +68,15 @@ try
                 f = joinpath(d, "salida.xlsx")
                 wb.SaveCopyAs(f)
                 @test isfile(f)
+                g = joinpath(d, "nuevo.xlsx")
+                a = libro(g; xl); @test isfile(g)               # lo crea
+                a.Worksheets(1).Range("A1").Value = 5
+                n = xl.Workbooks.Count
+                @test libro(g; xl).Worksheets(1).Range("A1").Value == 5 && xl.Workbooks.Count == n
+                a.Close(true)
+                b = libro(g; xl)                                # lo abre
+                @test b.Worksheets(1).Range("A1").Value == 5
+                b.Close(false)
             end
         end
         @testset "tablas" begin

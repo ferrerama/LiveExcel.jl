@@ -11,8 +11,10 @@ Solo funciona en Windows, con Excel instalado.
 ```julia
 using ExcelVivo, DataFrames
 
-xl = excel()                    # el Excel abierto; excel(nuevo=true) abre otro, oculto
+xl = excel()                    # el Excel abierto; si no hay, lo abre
 h  = xl.ActiveSheet
+# o el libro de un archivo, que se abre o se crea si hace falta:
+h  = libro(joinpath(@__DIR__, "ventas.xlsx")).Worksheets(1)
 
 h.Range("A1").Value = 3.5
 h.Range("A1").Font.Bold = true
