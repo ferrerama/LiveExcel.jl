@@ -4,7 +4,18 @@ Maneja un Excel abierto desde Julia, con la misma sintaxis que VBA.
 Julia calcula y Excel muestra los resultados.
 
 Habla con Excel directamente por COM, con `ccall`: no usa Python ni PowerShell.
-Solo funciona en Windows, con Excel instalado.
+Solo funciona en Windows, con Excel instalado. Necesita Julia 1.10 o más nueva.
+
+## Instalación
+
+Con el repo clonado, desde Julia:
+
+```julia
+using Pkg
+Pkg.develop(path="ruta/a/ExcelVivo.jl")
+```
+
+`DataFrames` es opcional: si lo cargas, sus tablas se escriben directamente.
 
 ## Uso
 
@@ -37,6 +48,19 @@ h.Cells(h.Rows.Count, 1).End(constante(:xlUp)).Row
 h.Range("A1:B3").Sort(Key1=h.Range("A1"), Order1=constante(:xlDescending))
 ```
 
+| Función | Para qué |
+|---|---|
+| `excel()` | El Excel abierto, o uno nuevo si no hay; `excel(nuevo=true)` abre otro, oculto |
+| `libro(ruta)` | El libro de un archivo: lo usa, lo abre o lo crea |
+| `poner(rango, datos)` | Escribe una tabla, matriz o vector desde esa celda |
+| `tabla(rango)` | Lee una tabla, con la primera fila como nombres |
+| `al_cambiar(f, rango)` | Llama a `f` cuando cambia el rango |
+| `pedir(objeto, :Propiedad, ...)` | Una propiedad con argumentos opcionales |
+| `constante(:xlUp)` | Una constante de Excel |
+| `omitido` | Un argumento opcional que se salta |
+
+Lo demás son las propiedades y métodos de Excel, con su nombre de siempre.
+
 ## Recalcular solo: `al_cambiar`
 
 ```julia
@@ -49,7 +73,8 @@ Cada vez que cambia `B1:B5`, a mano o por una fórmula, Excel avisa y Julia corr
 Varios cambios muy seguidos pueden llegar juntos, siempre con el último valor.
 
 - Julia debe seguir abierta; un programa que no deja la consola abierta termina con `wait(v)`.
-- `close(v)` deja de vigilar. Vigilar de nuevo el mismo rango reemplaza al anterior.
+- `close(v)` deja de vigilar. Vigilar de nuevo el mismo rango, en la misma consola,
+  reemplaza al anterior. Dos consolas de Julia abiertas vigilan las dos.
 - Si la función falla, muestra el error y sigue vigilando.
 - Al cerrar el libro o borrar la hoja, deja de vigilar solo.
 - La función puede escribir en el rango que vigila: sus propios cambios no la vuelven a llamar,
@@ -65,6 +90,11 @@ Varios cambios muy seguidos pueden llegar juntos, siempre con el último valor.
 - De los eventos de Excel solo hay avisos de cambio, con `al_cambiar`.
 
 Es mucho más rápido pasar una matriz de una vez que ir celda por celda.
+
+## Al cerrar Excel
+
+Si cierras Excel con la X y la consola de Julia sigue abierta, Excel queda oculto en memoria.
+`excel()` y `libro()` lo vuelven a mostrar; al cerrar Julia, termina.
 
 ## Pruebas
 
