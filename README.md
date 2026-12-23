@@ -8,6 +8,7 @@
 
 Drive a running Excel from Julia, with the same syntax as VBA.
 Julia does the math and Excel shows the results.
+For C++, see [LiveExcel.cpp](https://github.com/ferrerama/LiveExcel.cpp).
 
 If you have written Excel macros, you already know how to use it:
 
