@@ -46,16 +46,35 @@ try
             r.Interior.Color = 255; @test r.Interior.Color == 255
             h.Range("K1").Formula = "=SUM(B2:D3)"; @test h.Range("K1").Value == 21
             @test xl.WorksheetFunction.Max(h.Range("B2:D3")) == 6
-            @test h.Cells(h.Rows.Count, 9).End(constante(:xlUp)).Row == 3
+            @test h.Cells(h.Rows.Count, 9).End(xlUp).Row == 3
             h.Name = "Datos"; @test wb.Worksheets("Datos").Name == "Datos"
             wb.Worksheets.Add(After=wb.Worksheets(1)).Name = "Otra"
             @test [s.Name for s in wb.Worksheets][1:2] == ["Datos", "Otra"]
-            h.Range("I1:I3").Sort(Key1=h.Range("I1"), Order1=constante(:xlDescending))
+            h.Range("I1:I3").Sort(Key1=h.Range("I1"), Order1=xlDescending)
             @test h.Range("I1:I3").Value == [30.0 20 10]'
             g = h.ChartObjects().Add(300, 10, 250, 150).Chart
-            g.ChartType = constante(:xlLine); g.SetSourceData(h.Range("I1:I3"))
+            g.ChartType = xlLine; g.SetSourceData(h.Range("I1:I3"))
             @test h.ChartObjects().Count == 1
             @test :Value in propertynames(r)
+        end
+        @testset "aún más como VBA" begin
+            r = h.Range("B2:D4")
+            @test r.Address(false, false) == "B2:D4" && r.Address(RowAbsolute=false) == "\$B2:\$D4"
+            s::String = r.Address
+            @test s == "\$B\$2:\$D\$4" == "$(r.Address)" && length(r.Address) == 9
+            @test r.Address in Set([s]) && h.Range(r.Address).Count == 9
+            @test xlUp === -4162 && constante(:xlUp) === xlUp
+            @test_throws ErrorException constante(:xlNoExiste)
+            @test_throws ErrorException constante(:excel)
+            r.Interior.Color = rgbRed; @test r.Interior.Color == 255
+            @test pedir(xl, :International, xlDecimalSeparator) isa String
+            # Sin paréntesis no se ejecuta, y avisa. Antes se deja acabar la revisión anterior.
+            c = h.Range("Q1"); c.Value = 1; sleep(2.2)
+            @test_logs (:warn, r"ClearContents no se ejecutó") (c.ClearContents; sleep(2.2))
+            @test c.Value == 1
+            @test_logs (c.ClearContents(); c.Font; h.Range; sleep(2.2))
+            @test c.Value === missing
+            @test isempty(ExcelVivo.ESPERANDO)
         end
         @testset "errores" begin
             @test_throws ErrorCOM h.Range("esto no es")

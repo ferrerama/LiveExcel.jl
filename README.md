@@ -41,11 +41,13 @@ df = DataFrame(tabla(h.Range("A1")))    # la tabla que rodea a A1
 m  = h.Range("A2:C100").Value   # una matriz
 ```
 
-Las constantes y los argumentos con nombre son los de VBA:
+Las constantes (`xlUp`, `rgbRed`...) y los argumentos con nombre son los de VBA:
 
 ```julia
-h.Cells(h.Rows.Count, 1).End(constante(:xlUp)).Row
-h.Range("A1:B3").Sort(Key1=h.Range("A1"), Order1=constante(:xlDescending))
+h.Cells(h.Rows.Count, 1).End(xlUp).Row
+h.Range("A1:B3").Sort(Key1=h.Range("A1"), Order1=xlDescending)
+h.Range("A1").Interior.Color = rgbRed
+h.Range("A1").Address(false, false)     # "A1"
 ```
 
 | Función | Para qué |
@@ -56,7 +58,7 @@ h.Range("A1:B3").Sort(Key1=h.Range("A1"), Order1=constante(:xlDescending))
 | `tabla(rango)` | Lee una tabla, con la primera fila como nombres |
 | `al_cambiar(f, rango)` | Llama a `f` cuando cambia el rango |
 | `pedir(objeto, :Propiedad, ...)` | Una propiedad con argumentos opcionales |
-| `constante(:xlUp)` | Una constante de Excel |
+| `constante(:xlUp)` | Una constante a partir de su nombre; en el código basta `xlUp` |
 | `omitido` | Un argumento opcional que se salta |
 
 Lo demás son las propiedades y métodos de Excel, con su nombre de siempre.
@@ -83,8 +85,9 @@ Varios cambios muy seguidos pueden llegar juntos, siempre con el último valor.
 
 ## Diferencias con VBA
 
-- Los métodos siempre llevan paréntesis: `wb.Save()`.
-- `r.Address` ya regresa el texto; con argumentos es `pedir(r, :Address, false, false)`.
+- Los métodos siempre llevan paréntesis: `wb.Save()`. Si faltan, no se ejecuta y sale un aviso.
+- `.Value` siempre se escribe: Julia no tiene propiedad por omisión al asignar.
+- No hay `With`: se guarda el objeto, `f = r.Font`, y se usa `f.Bold = true`.
 - Una celda vacía es `missing`, una fecha es `DateTime` y un error es `ErrorExcel` (`#N/A`).
 - `NaN` e `Inf` no existen en Excel: quedan como `#NUM!`.
 - De los eventos de Excel solo hay avisos de cambio, con `al_cambiar`.

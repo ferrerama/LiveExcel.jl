@@ -217,4 +217,7 @@ function Base.close(v::Vigilante)
     close(v.aviso)
 end
 
-__init__() = atexit(() -> foreach(close, collect(values(VIGILANTES))))
+__init__() = atexit() do
+    revisar_parentesis(todos=true)
+    foreach(close, collect(values(VIGILANTES)))
+end

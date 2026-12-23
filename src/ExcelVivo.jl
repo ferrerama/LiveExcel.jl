@@ -137,9 +137,55 @@ mutable struct Objeto
 end
 
 "Un método, o una propiedad que necesita argumentos, en espera de sus paréntesis."
-struct Pendiente
-    objeto::Objeto
-    miembro::Miembro
+mutable struct Pendiente
+    const objeto::Objeto
+    const miembro::Miembro
+    const creado::Float64
+    usado::Bool
+    function Pendiente(o, m)
+        p = new(o, m, time(), false)
+        # A una propiedad sin paréntesis no le pasa nada; un método se quedaría sin hacer.
+        m.clases & LEER == 0 && esperar_parentesis(p)
+        p
+    end
+end
+
+# En VBA `wb.Save` guarda; aquí le faltan los paréntesis y no haría nada. Julia no avisa,
+# así que se anota cada método y, si en un segundo nadie lo llamó, se dice.
+const ESPERANDO = Pendiente[]
+const CANDADO = ReentrantLock()
+const RELOJ = Ref(false)        # si ya hay una revisión programada
+
+function esperar_parentesis(p)
+    lock(CANDADO) do
+        push!(ESPERANDO, p)
+        RELOJ[] || (RELOJ[] = true; Timer(_ -> revisar_parentesis(), 1))
+    end
+end
+
+function usar(p::Pendiente)
+    getfield(p, :usado) && return
+    setfield!(p, :usado, true)
+    getfield(p, :miembro).clases & LEER == 0 || return
+    lock(CANDADO) do
+        i = findlast(q -> q === p, ESPERANDO)
+        i === nothing || deleteat!(ESPERANDO, i)
+    end
+end
+
+function revisar_parentesis(; todos=false)
+    olvidados = lock(CANDADO) do
+        viejo(p) = todos || time() - getfield(p, :creado) >= 0.9
+        x = filter(viejo, ESPERANDO)
+        filter!(!viejo, ESPERANDO)
+        RELOJ[] = !isempty(ESPERANDO)
+        RELOJ[] && Timer(_ -> revisar_parentesis(), 1)
+        x
+    end
+    for p in olvidados
+        n = getfield(p, :miembro).nombre
+        @warn "$n no se ejecutó: le faltan los paréntesis, $n()" _module = nothing _file = nothing _line = nothing
+    end
 end
 
 struct Omitido end
@@ -167,7 +213,7 @@ variante(x::Union{AbstractString,Symbol,AbstractChar}) =
     Variant(VT_BSTR, UInt64(UInt(crear_bstr(string(x)))))
 variante(x::ErrorExcel) = Variant(VT_ERROR, UInt64(0x800a0000 + x.codigo))
 variante(x::Objeto) = Variant(VT_DISPATCH, UInt64(UInt(getfield(x, :ptr))))
-variante(x::Pendiente) = error("a $(x.miembro.nombre) le faltan sus paréntesis")
+variante(x::Pendiente) = (usar(x); error("a $(x.miembro.nombre) le faltan sus paréntesis"))
 variante(x::AbstractVector) = variante(reshape(x, :, 1))      # un vector es una columna
 variante(x) = error("no sé pasar a Excel un valor de tipo $(typeof(x))")
 
@@ -474,40 +520,16 @@ function tipo(o::Objeto)
     setfield!(o, :tipo, t)
 end
 
-const CONSTANTES = Dict{Symbol,Int}()
+# xlUp, xlDescending, rgbRed...: con su nombre, como en VBA.
+include("constantes.jl")
 
 """
     constante(:xlUp)
 
-Valor de una constante de Excel, con el mismo nombre que en VBA.
+El valor de una constante a partir de su nombre. Para escribirla en el código basta `xlUp`.
 """
-constante(s::Symbol) = get(CONSTANTES, s) do
-    error(isempty(CONSTANTES) ? "llama antes a excel()" : "Excel no tiene la constante $s")
-end
-
-function cargar_constantes(o::Objeto)
-    isempty(CONSTANTES) || return
-    ti = info_tipo(o)
-    r, idx = Ref{Ptr{Cvoid}}(C_NULL), Ref{UInt32}(0)
-    revisar(ccall(metodo(ti, 18), stdcall, Int32,
-        (Ptr{Cvoid}, Ptr{Ptr{Cvoid}}, Ptr{UInt32}), ti, r, idx))
-    soltar(ti)
-    lib = r[]
-    for i in 0:ccall(metodo(lib, 3), stdcall, UInt32, (Ptr{Cvoid},), lib)-1
-        clase = Ref{Int32}(0)
-        ccall(metodo(lib, 5), stdcall, Int32, (Ptr{Cvoid}, UInt32, Ptr{Int32}), lib, i, clase)
-        clase[] == 0 || continue        # solo las enumeraciones
-        t = salida(lib, 4, i)
-        for k in 0:atributos(t).variables-1
-            v = salida(t, 6, k)
-            x = valor(unsafe_load(campo(Ptr{Variant}, v, 16)))
-            CONSTANTES[Symbol(nombre_de(t, campo(Int32, v, 0)))] = x
-            ccall(metodo(t, 21), stdcall, Cvoid, (Ptr{Cvoid}, Ptr{Cvoid}), t, v)
-        end
-        soltar(t)
-    end
-    soltar(lib)
-end
+constante(s::Symbol) = occursin(r"^(xl|rgb|mso)[A-Z0-9]", String(s)) && isdefined(ExcelVivo, s) ?
+    getfield(ExcelVivo, s)::Int : error("Excel no tiene la constante $s")
 
 # ---------------------------------------------------------------- la sintaxis de VBA
 
@@ -530,8 +552,22 @@ function Base.getproperty(o::Objeto, s::Symbol)
     v = llamar(o, m, (), (;))
     # r.Offset ya es un rango, pero r.Offset(1, 0) debe volver a preguntarle a r.
     v isa Objeto && m.parametros > 0 && setfield!(v, :origen, (o, m))
-    v
+    v isa String && m.nombre in ("Address", "AddressLocal") ? Direccion(v, o, m) : v
 end
+
+"El texto de `r.Address`, que también acepta argumentos: `r.Address(false, false)`."
+struct Direccion <: AbstractString
+    texto::String
+    objeto::Objeto
+    miembro::Miembro
+end
+(d::Direccion)(args...; kw...) = llamar(d.objeto, d.miembro, args, kw)
+Base.ncodeunits(d::Direccion) = ncodeunits(d.texto)
+Base.codeunit(d::Direccion) = codeunit(d.texto)
+Base.codeunit(d::Direccion, i::Integer) = codeunit(d.texto, i)
+Base.isvalid(d::Direccion, i::Integer) = isvalid(d.texto, i)
+Base.iterate(d::Direccion, i::Integer=1) = iterate(d.texto, i)
+Base.String(d::Direccion) = d.texto
 
 function Base.setproperty!(o::Objeto, s::Symbol, v)
     m = miembro(o, s)
@@ -541,7 +577,7 @@ function Base.setproperty!(o::Objeto, s::Symbol, v)
     v
 end
 
-(p::Pendiente)(args...; kw...) = llamar(p.objeto, p.miembro, args, kw)
+(p::Pendiente)(args...; kw...) = (usar(p); llamar(p.objeto, p.miembro, args, kw))
 Base.getproperty(p::Pendiente, s::Symbol) = s in (:objeto, :miembro) ? getfield(p, s) :
     error("a $(getfield(p, :miembro).nombre) le faltan sus paréntesis antes de .$s")
 
@@ -604,9 +640,10 @@ nombre_columna(x::Float64, _) = Symbol(isinteger(x) ? Int(x) : x)
 nombre_columna(x, _) = Symbol(x)
 
 """
-    pedir(objeto, :Address, false, false)
+    pedir(objeto, :Propiedad, argumentos...)
 
-Una propiedad con argumentos opcionales, cuando `r.Address` ya regresa su valor.
+Una propiedad con argumentos opcionales, cuando sin ellos ya regresa su valor:
+`pedir(xl, :International, xlDecimalSeparator)`. `r.Address(false, false)` no lo necesita.
 """
 pedir(o::Objeto, s::Symbol, args...; kw...) = llamar(o, miembro(o, s), args, kw)
 
@@ -689,7 +726,6 @@ function obtener(nuevo, en_blanco)
         xl.UserControl = true
         en_blanco && xl.Workbooks.Add()
     end
-    cargar_constantes(xl)
     xl
 end
 
@@ -706,7 +742,7 @@ function libro(ruta; xl=obtener(false, false))
     end
     isfile(ruta) && return xl.Workbooks.Open(ruta)
     wb = xl.Workbooks.Add()
-    wb.SaveAs(ruta; FileFormat=constante(:xlOpenXMLWorkbook))
+    wb.SaveAs(ruta; FileFormat=xlOpenXMLWorkbook)
     wb
 end
 
