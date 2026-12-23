@@ -1,31 +1,33 @@
-# ExcelVivo.jl
+# LiveExcel.jl
 
-Maneja un Excel abierto desde Julia, con la misma sintaxis que VBA.
-Julia calcula y Excel muestra los resultados.
+Drive a running Excel from Julia, with the same syntax as VBA.
+Julia does the math and Excel shows the results.
 
-Habla con Excel directamente por COM, con `ccall`: no usa Python ni PowerShell.
-Solo funciona en Windows, con Excel instalado. Necesita Julia 1.10 o más nueva.
+It talks to Excel directly over COM, with `ccall`: no Python, no PowerShell.
+Windows only, with Excel installed. Needs Julia 1.10 or newer.
 
-## Instalación
+If you have written Excel macros, you already know how to use it.
 
-Con el repo clonado, desde Julia:
+## Installation
+
+With the repo cloned, from Julia:
 
 ```julia
 using Pkg
-Pkg.develop(path="ruta/a/ExcelVivo.jl")
+Pkg.develop(path="path/to/LiveExcel.jl")
 ```
 
-`DataFrames` es opcional: si lo cargas, sus tablas se escriben directamente.
+`DataFrames` is optional: if you load it, its tables can be written directly.
 
-## Uso
+## Usage
 
 ```julia
-using ExcelVivo, DataFrames
+using LiveExcel, DataFrames
 
-xl = excel()                    # el Excel abierto; si no hay, lo abre
+xl = excel()                    # the running Excel; starts it if there is none
 h  = xl.ActiveSheet
-# o el libro de un archivo, que se abre o se crea si hace falta:
-h  = libro(joinpath(@__DIR__, "ventas.xlsx")).Worksheets(1)
+# or the workbook of a file, opened or created if needed:
+h  = workbook(joinpath(@__DIR__, "sales.xlsx")).Worksheets(1)
 
 h.Range("A1").Value = 3.5
 h.Range("A1").Font.Bold = true
@@ -33,15 +35,15 @@ h.Range("D1").Formula = "=SUM(A1:B3)"
 h.Range("A1").Offset(1, 0).Value
 ```
 
-Leer y escribir datos completos:
+Reading and writing whole tables:
 
 ```julia
-poner(h.Range("A1"), df)        # DataFrame, matriz o vector (como columna)
-df = DataFrame(tabla(h.Range("A1")))    # la tabla que rodea a A1
-m  = h.Range("A2:C100").Value   # una matriz
+put(h.Range("A1"), df)          # DataFrame, matrix or vector (as a column)
+df = DataFrame(table(h.Range("A1")))    # the table around A1
+m  = h.Range("A2:C100").Value   # a matrix
 ```
 
-Las constantes (`xlUp`, `rgbRed`...) y los argumentos con nombre son los de VBA:
+Constants (`xlUp`, `rgbRed`...) and named arguments are the ones from VBA:
 
 ```julia
 h.Cells(h.Rows.Count, 1).End(xlUp).Row
@@ -50,56 +52,56 @@ h.Range("A1").Interior.Color = rgbRed
 h.Range("A1").Address(false, false)     # "A1"
 ```
 
-| Función | Para qué |
+| Function | What for |
 |---|---|
-| `excel()` | El Excel abierto, o uno nuevo si no hay; `excel(nuevo=true)` abre otro, oculto |
-| `libro(ruta)` | El libro de un archivo: lo usa, lo abre o lo crea |
-| `poner(rango, datos)` | Escribe una tabla, matriz o vector desde esa celda |
-| `tabla(rango)` | Lee una tabla, con la primera fila como nombres |
-| `al_cambiar(f, rango)` | Llama a `f` cuando cambia el rango |
-| `pedir(objeto, :Propiedad, ...)` | Una propiedad con argumentos opcionales |
-| `constante(:xlUp)` | Una constante a partir de su nombre; en el código basta `xlUp` |
-| `omitido` | Un argumento opcional que se salta |
+| `excel()` | The running Excel, or a new one if there is none; `excel(new=true)` starts another, hidden |
+| `workbook(path)` | The workbook of a file: uses it, opens it or creates it |
+| `put(range, data)` | Writes a table, matrix or vector starting at that cell |
+| `table(range)` | Reads a table, with the first row as names |
+| `on_change(f, range)` | Calls `f` when the range changes |
+| `getprop(object, :Property, ...)` | A property with optional arguments |
+| `constant(:xlUp)` | A constant given its name; in code, just write `xlUp` |
+| `omitted` | Skips an optional argument |
 
-Lo demás son las propiedades y métodos de Excel, con su nombre de siempre.
+Everything else is Excel's own properties and methods, with their usual names.
 
-## Recalcular solo: `al_cambiar`
+## Recalculating on its own: `on_change`
 
 ```julia
-v = al_cambiar(h.Range("B1:B5")) do x
+v = on_change(h.Range("B1:B5")) do x
     h.Range("D1").Value = sum(skipmissing(x))
 end
 ```
 
-Cada vez que cambia `B1:B5`, a mano o por una fórmula, Excel avisa y Julia corre la función.
-Varios cambios muy seguidos pueden llegar juntos, siempre con el último valor.
+Every time `B1:B5` changes, by hand or through a formula, Excel notifies Julia and the function runs.
+Several changes in quick succession may arrive together, always with the latest value.
 
-- Julia debe seguir abierta; un programa que no deja la consola abierta termina con `wait(v)`.
-- `close(v)` deja de vigilar. Vigilar de nuevo el mismo rango, en la misma consola,
-  reemplaza al anterior. Dos consolas de Julia abiertas vigilan las dos.
-- Si la función falla, muestra el error y sigue vigilando.
-- Al cerrar el libro o borrar la hoja, deja de vigilar solo.
-- La función puede escribir en el rango que vigila: sus propios cambios no la vuelven a llamar,
-  tampoco a través de una fórmula. Lo que alguien escriba a mano mientras tanto sí cuenta.
-- Dos vigilantes que se escriben el uno al otro sí pueden dar vueltas, como en VBA.
+- Julia must stay open; a program that does not leave the console open ends with `wait(v)`.
+- `close(v)` stops watching. Watching the same range again, in the same console,
+  replaces the previous watcher. Two open Julia consoles both watch.
+- If the function fails, it shows the error and keeps watching.
+- When the workbook is closed or the sheet deleted, it stops watching by itself.
+- The function may write to the range it watches: its own changes do not call it again,
+  not even through a formula. What someone types by hand meanwhile does count.
+- Two watchers that write to each other can go around in circles, as in VBA.
 
-## Diferencias con VBA
+## Differences from VBA
 
-- Los métodos siempre llevan paréntesis: `wb.Save()`. Si faltan, no se ejecuta y sale un aviso.
-- `.Value` siempre se escribe: Julia no tiene propiedad por omisión al asignar.
-- No hay `With`: se guarda el objeto, `f = r.Font`, y se usa `f.Bold = true`.
-- Una celda vacía es `missing`, una fecha es `DateTime` y un error es `ErrorExcel` (`#N/A`).
-- `NaN` e `Inf` no existen en Excel: quedan como `#NUM!`.
-- De los eventos de Excel solo hay avisos de cambio, con `al_cambiar`.
+- Methods always take parentheses: `wb.Save()`. Without them it does not run, and you get a warning.
+- `.Value` is always written: Julia has no default property when assigning.
+- There is no `With`: keep the object, `f = r.Font`, and use `f.Bold = true`.
+- An empty cell is `missing`, a date is a `DateTime` and an error is an `ExcelError` (`#N/A`).
+- `NaN` and `Inf` do not exist in Excel: they become `#NUM!`.
+- Of Excel's events, only change notifications are available, with `on_change`.
 
-Es mucho más rápido pasar una matriz de una vez que ir celda por celda.
+Passing a whole matrix at once is much faster than going cell by cell.
 
-## Al cerrar Excel
+## When Excel is closed
 
-Si cierras Excel con la X y la consola de Julia sigue abierta, Excel queda oculto en memoria.
-`excel()` y `libro()` lo vuelven a mostrar; al cerrar Julia, termina.
+If you close Excel with the X while the Julia console is still open, Excel stays hidden in memory.
+`excel()` and `workbook()` show it again; it ends when Julia does.
 
-## Pruebas
+## Tests
 
-`test/runtests.jl` abre un Excel propio y lo cierra al terminar.
-La prueba de Excel ocupado se salta si ya hay otro Excel abierto.
+`test/runtests.jl` starts its own Excel and closes it at the end.
+The busy-Excel test is skipped if another Excel is already open.

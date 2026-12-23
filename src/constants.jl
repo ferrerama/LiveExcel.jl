@@ -1,4 +1,4 @@
-# Las constantes de Excel 16.0, escritas por gen/constantes.jl: no editar a mano.
+# The constants of Excel 16.0, written by gen/constants.jl: do not edit by hand.
 
 export msoLimited; const msoLimited = 1
 export msoNoOverwrite; const msoNoOverwrite = 3
