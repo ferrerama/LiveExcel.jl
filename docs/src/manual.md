@@ -4,8 +4,10 @@
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/ferrerama/LiveExcel.jl")
+Pkg.add(url = "https://github.com/ferrerama/LiveExcel.jl", rev = "v0.1.0")
 ```
+
+Without `rev`, it follows the development version on `main`.
 
 ## Connecting to Excel
 

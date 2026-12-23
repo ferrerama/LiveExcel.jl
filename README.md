@@ -1,5 +1,6 @@
 # LiveExcel.jl
 
+[![docs stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://ferrerama.github.io/LiveExcel.jl/stable/)
 [![docs dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://ferrerama.github.io/LiveExcel.jl/dev/)
 [![CI](https://github.com/ferrerama/LiveExcel.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/ferrerama/LiveExcel.jl/actions/workflows/CI.yml)
 [![Aqua QA](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl)
@@ -38,8 +39,11 @@ LiveExcel.jl needs Windows, desktop Excel and Julia 1.10 or newer. It is install
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/ferrerama/LiveExcel.jl")
+Pkg.add(url = "https://github.com/ferrerama/LiveExcel.jl", rev = "v0.1.0")
 ```
+
+Without `rev`, it follows the development version on `main`.
+Releases and their changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 It talks to Excel directly over COM. Its only dependency is `Dates`, from Julia's standard library.
 
