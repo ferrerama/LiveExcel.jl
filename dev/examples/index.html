@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="referrer" content="no-referrer"/><title>Examples · LiveExcel.jl</title><meta name="title" content="Examples · LiveExcel.jl"/><meta property="og:title" content="Examples · LiveExcel.jl"/><meta property="twitter:title" content="Examples · LiveExcel.jl"/><meta name="description" content="Documentation for LiveExcel.jl."/><meta property="og:description" content="Documentation for LiveExcel.jl."/><meta property="twitter:description" content="Documentation for LiveExcel.jl."/><meta property="og:url" content="https://ferrerama.github.io/LiveExcel.jl/stable/examples/"/><meta property="twitter:url" content="https://ferrerama.github.io/LiveExcel.jl/stable/examples/"/><link rel="canonical" href="https://ferrerama.github.io/LiveExcel.jl/stable/examples/"/><script data-outdated-warner src="../assets/warner.js"></script><link href="https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.63.2/juliamono.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/fontawesome.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/solid.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/brands.min.css" rel="stylesheet" type="text/css"/><link href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.8/katex.min.css" rel="stylesheet" type="text/css"/><script>documenterBaseURL=".."</script><script src="https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js" data-main="../assets/documenter.js"></script><script src="../search_index.js"></script><script src="../siteinfo.js"></script><script src="../../versions.js"></script><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-mocha.css" data-theme-name="catppuccin-mocha"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-macchiato.css" data-theme-name="catppuccin-macchiato"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-frappe.css" data-theme-name="catppuccin-frappe"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/catppuccin-latte.css" data-theme-name="catppuccin-latte"/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/documenter-dark.css" data-theme-name="documenter-dark" data-theme-primary-dark/><link class="docs-theme-link" rel="stylesheet" type="text/css" href="../assets/themes/documenter-light.css" data-theme-name="documenter-light" data-theme-primary/><script src="../assets/themeswap.js"></script></head><body><div id="documenter"><nav class="docs-sidebar"><div class="docs-package-name"><span class="docs-autofit"><a href="../">LiveExcel.jl</a></span></div><button class="docs-search-query input is-rounded is-small is-clickable my-2 mx-auto py-1 px-2" id="documenter-search-query">Search docs (Ctrl + /)</button><ul class="docs-menu"><li><a class="tocitem" href="../">Home</a></li><li><a class="tocitem" href="../manual/">User manual</a></li><li class="is-active"><a class="tocitem" href>Examples</a><ul class="internal"><li><a class="tocitem" href="#Loan-schedule"><span>Loan schedule</span></a></li><li><a class="tocitem" href="#Company-valuation-with-CorporateFinance.jl"><span>Company valuation with CorporateFinance.jl</span></a></li></ul></li><li><a class="tocitem" href="../vba/">Coming from VBA</a></li><li><a class="tocitem" href="../reference/">Reference</a></li></ul><div class="docs-version-selector field has-addons"><div class="control"><span class="docs-label button is-static is-size-7">Version</span></div><div class="docs-selector control is-expanded"><div class="select is-fullwidth is-size-7"><select id="documenter-version-selector"></select></div></div></div></nav><div class="docs-main"><header class="docs-navbar"><a class="docs-sidebar-button docs-navbar-link fa-solid fa-bars is-hidden-desktop" id="documenter-sidebar-button" href="#"></a><nav class="breadcrumb"><ul class="is-hidden-mobile"><li class="is-active"><a href>Examples</a></li></ul><ul class="is-hidden-tablet"><li class="is-active"><a href>Examples</a></li></ul></nav><div class="docs-right"><a class="docs-navbar-link" href="https://github.com/ferrerama/LiveExcel.jl" title="View the repository on GitHub"><span class="docs-icon fa-brands"></span><span class="docs-label is-hidden-touch">GitHub</span></a><a class="docs-navbar-link" href="https://github.com/ferrerama/LiveExcel.jl/blob/main/docs/src/examples.md" title="Edit source on GitHub"><span class="docs-icon fa-solid"></span></a><a class="docs-settings-button docs-navbar-link fa-solid fa-gear" id="documenter-settings-button" href="#" title="Settings"></a><a class="docs-article-toggle-button fa-solid fa-chevron-up" id="documenter-article-toggle-button" href="javascript:;" title="Collapse all docstrings"></a></div></header><article class="content" id="documenter-page"><h1 id="Examples"><a class="docs-heading-anchor" href="#Examples">Examples</a><a id="Examples-1"></a><a class="docs-heading-anchor-permalink" href="#Examples" title="Permalink"></a></h1><p>Both examples are complete files in the <a href="https://github.com/ferrerama/LiveExcel.jl/tree/main/examples"><code>examples</code></a> folder. Download one and run it from the Julia console with <code>include(&quot;loan.jl&quot;)</code>. It creates its workbook next to it and keeps watching the sheet while the console is open.</p><h2 id="Loan-schedule"><a class="docs-heading-anchor" href="#Loan-schedule">Loan schedule</a><a id="Loan-schedule-1"></a><a class="docs-heading-anchor-permalink" href="#Loan-schedule" title="Permalink"></a></h2><p>Type the amount, the rate or the months in Excel and Julia rebuilds the table.</p><pre><code class="language-julia hljs"># Loan schedule: type the inputs in Excel and Julia recalculates the table.
+# The first run creates loan.xlsx next to this file; later runs keep what you changed.
+using LiveExcel, DataFrames
+
+function schedule(amount, rate, months)
+    i = rate / 12
+    payment = i == 0 ? amount / months : amount * i / (1 - (1 + i)^-months)
+    df = DataFrame(Month=Int[], Payment=Float64[], Interest=Float64[], Principal=Float64[],
+        Balance=Float64[])
+    balance = amount
+    for month in 1:Int(months)
+        interest = balance * i
+        principal = payment - interest
+        balance -= principal
+        push!(df, (month, payment, interest, principal, balance))
+    end
+    df
+end
+
+h = workbook(joinpath(@__DIR__, &quot;loan.xlsx&quot;)).Worksheets(1)
+
+if ismissing(h.Range(&quot;A1&quot;).Value)
+    h.Range(&quot;A1:B3&quot;).Value = [&quot;Amount&quot; 100_000; &quot;Annual rate&quot; 0.12; &quot;Months&quot; 12]
+    h.Range(&quot;B1&quot;).NumberFormat = &quot;#,##0.00&quot;
+    h.Range(&quot;B2&quot;).NumberFormat = &quot;0.00%&quot;
+    h.Range(&quot;E:H&quot;).NumberFormat = &quot;#,##0.00&quot;
+    h.Range(&quot;A1:A3&quot;).Font.Bold = true
+    h.Range(&quot;D1:H1&quot;).Font.Bold = true
+    h.Range(&quot;A:H&quot;).ColumnWidth = 13
+end
+
+function recalculate(inputs)
+    any(ismissing, inputs) &amp;&amp; return            # an input is empty: wait for it
+    h.Range(&quot;D:H&quot;).ClearContents()
+    put(h.Range(&quot;D1&quot;), schedule(inputs...))
+end
+
+recalculate(h.Range(&quot;B1:B3&quot;).Value)
+v = on_change(recalculate, h.Range(&quot;B1:B3&quot;))    # close(v) stops it</code></pre><p>With the initial inputs, the payment is 8,884.88 and the balance after month 12 is zero.</p><h2 id="Company-valuation-with-CorporateFinance.jl"><a class="docs-heading-anchor" href="#Company-valuation-with-CorporateFinance.jl">Company valuation with CorporateFinance.jl</a><a id="Company-valuation-with-CorporateFinance.jl-1"></a><a class="docs-heading-anchor-permalink" href="#Company-valuation-with-CorporateFinance.jl" title="Permalink"></a></h2><p><a href="https://github.com/ferrerama/CorporateFinance.jl">CorporateFinance.jl</a> goes from the cost of capital to the equity value of a company. Here the assumptions live in Excel, where they are easy to review and change, and the valuation is done by tested Julia functions.</p><pre><code class="language-julia hljs">using Pkg
+Pkg.add(url = &quot;https://github.com/ferrerama/CorporateFinance.jl&quot;)</code></pre><pre><code class="language-julia hljs"># Company valuation: Excel holds the assumptions, CorporateFinance.jl does the valuation.
+# Change any input on the sheet and the results, the sensitivity table and the chart follow.
+#   Pkg.add(url=&quot;https://github.com/ferrerama/CorporateFinance.jl&quot;)
+using LiveExcel, CorporateFinance
+
+h = workbook(joinpath(@__DIR__, &quot;valuation.xlsx&quot;)).Worksheets(1)
+
+if ismissing(h.Range(&quot;A1&quot;).Value)
+    h.Range(&quot;A1:B11&quot;).Value = [
+        &quot;Risk-free rate&quot; 0.04
+        &quot;Comparable beta&quot; 1.3
+        &quot;Comparable D/E&quot; 1.0
+        &quot;Equity risk premium&quot; 0.055
+        &quot;Country risk premium&quot; 0.02
+        &quot;Cost of debt&quot; 0.06
+        &quot;Tax rate&quot; 0.30
+        &quot;Equity&quot; 800_000
+        &quot;Debt&quot; 200_000
+        &quot;Cash&quot; 30_000
+        &quot;Long-term growth&quot; 0.02
+    ]
+    h.Range(&quot;A13:F13&quot;).Value = [&quot;&quot; &quot;Year 1&quot; &quot;Year 2&quot; &quot;Year 3&quot; &quot;Year 4&quot; &quot;Year 5&quot;]
+    h.Range(&quot;A14:F14&quot;).Value = [&quot;Free cash flow&quot; 120_000 135_000 150_000 160_000 170_000]
+    h.Range(&quot;D1:D4&quot;).Value = [&quot;Cost of equity&quot;, &quot;WACC&quot;, &quot;Enterprise value&quot;, &quot;Equity value&quot;]
+
+    h.Range(&quot;B1,B4:B7,B11,E1:E2,A18:A20,B17:D17&quot;).NumberFormat = &quot;0.00%&quot;
+    h.Range(&quot;B8:B10,B14:F14,E3:E4,B18:D20&quot;).NumberFormat = &quot;#,##0&quot;
+    h.Range(&quot;D1:E4,A13:F13,A16&quot;).Font.Bold = true
+    h.Range(&quot;B13:F13&quot;).HorizontalAlignment = xlRight
+    h.Range(&quot;A:A&quot;).ColumnWidth = 22
+    h.Range(&quot;B:F&quot;).ColumnWidth = 16
+
+    chart = h.ChartObjects().Add(h.Range(&quot;A22&quot;).Left, h.Range(&quot;A22&quot;).Top, 480, 220).Chart
+    chart.ChartType = xlColumnClustered
+    chart.SetSourceData(h.Range(&quot;A13:F14&quot;))
+end
+
+function revalue(_)
+    inputs = h.Range(&quot;B1:B11&quot;).Value
+    fcf = h.Range(&quot;B14:F14&quot;).Value
+    (any(ismissing, inputs) || any(ismissing, fcf)) &amp;&amp; return
+    rf, beta, de, erp, crp, kd, tax, E, D, cash, g = inputs
+
+    unlevered = unlever_beta(beta = beta, tax = tax, E = 1.0, D = de)
+    levered = relever_beta(beta = unlevered, tax = tax, E = E, D = D)
+    ke = capm(rf = rf, beta = levered, erp = erp, crp = crp)
+    w = wacc(ke = ke, kd = kd, tax = tax, E = E, D = D)
+    ev = dcf_valuation(vec(fcf); wacc = w, g = g).enterprise_value
+    h.Range(&quot;E1:E4&quot;).Value = [ke, w, ev, equity_value(ev = ev, debt = D, cash = cash)]
+
+    waccs = w .+ [-0.01, 0, 0.01]
+    gs = g .+ [-0.005, 0, 0.005]
+    h.Range(&quot;A16&quot;).Value = &quot;Enterprise value: WACC by growth&quot;
+    h.Range(&quot;B17:D17&quot;).Value = permutedims(gs)
+    h.Range(&quot;A18:A20&quot;).Value = waccs
+    h.Range(&quot;B18:D20&quot;).Value = dcf_sensitivity(vec(fcf); waccs = waccs, gs = gs)
+end
+
+revalue(nothing)
+v1 = on_change(revalue, h.Range(&quot;B1:B11&quot;))      # assumptions
+v2 = on_change(revalue, h.Range(&quot;B14:F14&quot;))     # cash flows</code></pre><p>The sheet after the first run:</p><p><img src="../assets/valuation.png" alt="Company valuation in Excel, calculated by Julia"/></p><p>Each cell of the lower table is the enterprise value for a WACC (rows) and a long-term growth rate (columns). Change the growth rate or a cash flow and everything is updated at once.</p></article><nav class="docs-footer"><a class="docs-footer-prevpage" href="../manual/">« User manual</a><a class="docs-footer-nextpage" href="../vba/">Coming from VBA »</a><div class="flexbox-break"></div><p class="footer-message">Powered by <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> and the <a href="https://julialang.org/">Julia Programming Language</a>.</p></nav></div><div class="modal" id="documenter-settings"><div class="modal-background"></div><div class="modal-card"><header class="modal-card-head"><p class="modal-card-title">Settings</p><button class="delete"></button></header><section class="modal-card-body"><p><label class="label">Theme</label><div class="select"><select id="documenter-themepicker"><option value="auto">Automatic (OS)</option><option value="documenter-light">documenter-light</option><option value="documenter-dark">documenter-dark</option><option value="catppuccin-latte">catppuccin-latte</option><option value="catppuccin-frappe">catppuccin-frappe</option><option value="catppuccin-macchiato">catppuccin-macchiato</option><option value="catppuccin-mocha">catppuccin-mocha</option></select></div></p><hr/><p>This document was generated with <a href="https://github.com/JuliaDocs/Documenter.jl">Documenter.jl</a> version 1.20.0 on <span class="colophon-date" title="Wednesday 23 December 2026 17:30">Wednesday 23 December 2026</span>. Using Julia version 1.13.5.</p></section><footer class="modal-card-foot"></footer></div></div></div></body></html>
