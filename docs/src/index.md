@@ -15,7 +15,7 @@ h.Range("A4").Font.Bold = true
 ```
 
 - [User manual](manual.md): every feature, step by step.
-- [Examples](examples.md): a loan schedule and a company valuation that recalculate live.
+- [Example](examples.md): a company valuation that recalculates live, with CorporateFinance.jl.
 - [Coming from VBA](vba.md): what is the same and what is not.
 - [Reference](reference.md): the functions of the package.
 

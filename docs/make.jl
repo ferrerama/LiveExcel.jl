@@ -13,7 +13,7 @@ makedocs(;
     pages = [
         "Home" => "index.md",
         "User manual" => "manual.md",
-        "Examples" => "examples.md",
+        "Example" => "examples.md",
         "Coming from VBA" => "vba.md",
         "Reference" => "reference.md",
     ],

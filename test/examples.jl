@@ -1,4 +1,4 @@
-# Runs the examples from a temporary folder, as a user would.
+# Runs the example from a temporary folder, as a user would.
 
 "Runs `f(module, sheet)` after the example, and then closes its workbook."
 function run_example(f, name)
@@ -28,33 +28,36 @@ function eventually(f)
     f()
 end
 
-@testset "loan example" begin
-    run_example("loan.jl") do m, h
-        @test h.Range("D1:H1").Value == ["Month" "Payment" "Interest" "Principal" "Balance"]
-        @test h.Range("E2").Value ≈ 8884.88 atol = 0.01
-        @test h.Cells(h.Rows.Count, 4).End(xlUp).Row == 13
-        @test abs(h.Range("H13").Value) < 1e-6
-        h.Range("B3").Value = 24                        # as if typed on the sheet
-        @test eventually(() -> h.Range("D25").Value === 24.0)
-        h.Range("B2").Value = 0                         # without interest
-        @test eventually(() -> h.Range("E2").Value ≈ 100_000 / 24)
-    end
-end
-
 # CorporateFinance.jl is not a dependency: this runs only where it is installed.
 if Base.find_package("CorporateFinance") !== nothing
     @testset "valuation example" begin
         run_example("valuation.jl") do m, h
-            ke, w, ev, equity = h.Range("E1:E4").Value
-            @test equity ≈ ev - 200_000 + 30_000
-            @test h.Range("C19").Value ≈ ev             # the center of the sensitivity table
-            @test h.Range("B18").Value > h.Range("B20").Value
+            # The value per share, calculated again by hand.
+            fcf = vec(h.Range("E15:I15").Value)
+            ke = 0.04 + 1.3 / 1.7 * (1 + 0.7 * 0.25) * 0.055 + 0.02
+            w = 0.8 * ke + 0.2 * 0.06 * 0.7
+            ev = sum(fcf ./ (1 + w) .^ (1:5)) + fcf[5] * 1.02 / (w - 0.02) / (1 + w)^5
+            @test fcf[1] ≈ 237_600 - 0.3 * (237_600 - 43_200) - 54_000 - 8_000
+            @test h.Range("E18:E21").Value ≈ [ke, w, ev, ev - 170_000]
+            @test h.Range("E22").Value ≈ (ev - 170_000) / 100_000
+            @test h.Range("H20").Value ≈ h.Range("E22").Value       # center of the table
             @test h.ChartObjects().Count == 1
-            h.Range("B11").Value = 0.03                 # more growth
-            @test eventually(() -> h.Range("E3").Value > ev)
-            grown = h.Range("E3").Value
-            h.Range("F14").Value = 200_000              # more cash flow
-            @test eventually(() -> h.Range("E3").Value > grown)
+
+            share() = h.Range("E22").Value
+            before = share()
+            h.Range("B12").Value = 0.03                             # more growth
+            @test eventually(() -> share() > before)
+            before = share()
+            h.Range("I5").Value = 0.20                              # less margin in year 5
+            @test eventually(() -> share() < before)
+
+            # An impossible growth is rejected and the results stay.
+            before = share()
+            h.Range("B12").Value = 0.50                             # shows an error in the console
+            sleep(2)
+            @test share() == before
+            h.Range("B12").Value = 0.02                             # and it keeps working
+            @test eventually(() -> share() < before)
         end
     end
 end
