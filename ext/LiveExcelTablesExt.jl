@@ -3,6 +3,7 @@ module LiveExcelTablesExt
 
 using LiveExcel, Tables
 
+"The matrix of any `Tables.jl` table, with its names as first row if `header`."
 function LiveExcel.to_matrix(t, header::Bool)
     Tables.istable(t) || error("cannot pass a value of type $(typeof(t)) to Excel")
     cols = Tables.columns(t)

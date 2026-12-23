@@ -7,6 +7,7 @@ export excel, workbook, put, table, getprop, on_change, constant, omitted, Excel
 
 # ---------------------------------------------------------------- Windows types
 
+"A COM identifier: 16 bytes that name an interface or a class."
 struct GUID
     a::UInt32
     b::UInt16
@@ -28,6 +29,7 @@ struct Variant
 end
 Variant(vt, x=UInt64(0)) = Variant(vt, 0, 0, 0, x, 0)
 
+"The arguments of a call to `Invoke`, as COM expects them."
 struct DispParams
     args::Ptr{Variant}
     named::Ptr{Int32}
@@ -35,6 +37,7 @@ struct DispParams
     nnamed::UInt32
 end
 
+"The details of an error raised by the object that was called."
 struct ExcepInfo
     code::UInt16
     reserved::UInt16
@@ -47,6 +50,7 @@ struct ExcepInfo
     scode::Int32
 end
 
+"Size and first index of one dimension of a COM array."
 struct Bound
     n::UInt32
     base::Int32
@@ -62,6 +66,7 @@ const METHOD, GET, PUT, PUTREF = 0x0001, 0x0002, 0x0004, 0x0008
 
 # ---------------------------------------------------------------- errors
 
+"An error returned by Excel or by COM, with its code and its message."
 struct COMError <: Exception
     code::UInt32
     message::String
@@ -77,6 +82,7 @@ const ERROR_TEXTS = Dict(2000 => "#NULL!", 2007 => "#DIV/0!", 2015 => "#VALUE!",
     2029 => "#NAME?", 2036 => "#NUM!", 2042 => "#N/A", 2045 => "#SPILL!", 2050 => "#CALC!")
 Base.show(io::IO, e::ExcelError) = print(io, get(ERROR_TEXTS, e.code, "#ERROR $(e.code)"))
 
+"The message Windows has for an error code."
 function error_text(hr)
     buf = Vector{UInt16}(undef, 1024)
     n = ccall((:FormatMessageW, "kernel32"), stdcall, UInt32,
@@ -85,22 +91,28 @@ function error_text(hr)
     n == 0 ? "COM error" : strip(transcode(String, buf[1:n]))
 end
 
+"Throws the [`COMError`](@ref) of an error code."
 fail(hr) = throw(COMError(hr % UInt32, error_text(hr % UInt32)))
+"Returns the code of a COM call, or throws if it is an error."
 check(hr) = hr < 0 ? fail(hr) : hr
 
 # ---------------------------------------------------------------- calls through the vtable
 
 "Address of method `i` (from 0) of a COM interface."
 vmethod(p::Ptr{Cvoid}, i) = unsafe_load(unsafe_load(Ptr{Ptr{Ptr{Cvoid}}}(p)), i + 1)
+"Releases a COM interface; a null pointer is ignored."
 release(p::Ptr{Cvoid}) =
     p == C_NULL || ccall(vmethod(p, 2), stdcall, UInt32, (Ptr{Cvoid},), p)
 
+"Frees a COM string."
 free_bstr(p) = ccall((:SysFreeString, "oleaut32"), stdcall, Cvoid, (Ptr{UInt16},), p)
+"Reads a COM string as a `String`, without freeing it."
 function read_bstr(p::Ptr{UInt16})
     p == C_NULL && return ""
     n = ccall((:SysStringLen, "oleaut32"), stdcall, UInt32, (Ptr{UInt16},), p)
     transcode(String, unsafe_wrap(Array, p, n))
 end
+"Creates a COM string; whoever receives it must free it."
 function make_bstr(s::AbstractString)
     u = transcode(UInt16, String(s))
     p = ccall((:SysAllocStringLen, "oleaut32"), stdcall, Ptr{UInt16},
@@ -120,6 +132,7 @@ struct Member
     object::Bool        # whether reading it returns an object
 end
 
+"The name and the members of a kind of object, by lowercase name."
 struct TypeInfo
     name::String
     members::Dict{String,Member}
@@ -156,6 +169,7 @@ const UNCALLED = Pending[]
 const UNCALLED_LOCK = ReentrantLock()
 const CHECK_SCHEDULED = Ref(false)        # whether a check is already scheduled
 
+"Notes a method that still has to be called, and schedules the check."
 function expect_call(p)
     lock(UNCALLED_LOCK) do
         push!(UNCALLED, p)
@@ -163,6 +177,7 @@ function expect_call(p)
     end
 end
 
+"Removes a method from the ones waiting for their parentheses."
 function mark_called(p::Pending)
     getfield(p, :used) && return
     setfield!(p, :used, true)
@@ -173,6 +188,7 @@ function mark_called(p::Pending)
     end
 end
 
+"Warns about the methods nobody called. With `force=true`, also the most recent ones."
 function check_uncalled(; force=false)
     forgotten = lock(UNCALLED_LOCK) do
         old(p) = force || time() - getfield(p, :created) >= 0.9
@@ -188,6 +204,7 @@ function check_uncalled(; force=false)
     end
 end
 
+"The type of [`omitted`](@ref)."
 struct Omitted end
 "Skips an optional argument: `h.Range(\"A1\").Sort(omitted, ...)`."
 const omitted = Omitted()
@@ -197,7 +214,9 @@ const omitted = Omitted()
 const DAY_ZERO = DateTime(1899, 12, 30)
 const MS_PER_DAY = 86_400_000
 
+"The 8 bytes of a number, as they go inside a VARIANT."
 bits(x::Float64) = reinterpret(UInt64, x)
+"The VARIANT of a Julia value. Free it with `clear_variant`."
 to_variant(x::Variant) = x
 to_variant(::Union{Nothing,Missing}) = Variant(VT_EMPTY)
 to_variant(::Omitted) = Variant(VT_ERROR, UInt64(0x80020004))
@@ -217,6 +236,7 @@ to_variant(x::Pending) = (mark_called(x); error("$(x.member.name) is missing its
 to_variant(x::AbstractVector) = to_variant(reshape(x, :, 1))      # a vector is a column
 to_variant(x) = error("cannot pass a value of type $(typeof(x)) to Excel")
 
+"A matrix goes as a COM array: of numbers if it can, of VARIANTs if not."
 function to_variant(m::AbstractMatrix)
     isempty(m) && error("cannot pass an empty matrix to Excel")
     numeric = eltype(m) <: AbstractFloat && all(isfinite, m)
@@ -235,11 +255,13 @@ function to_variant(m::AbstractMatrix)
     Variant(VT_ARRAY | vt, UInt64(UInt(sa)))
 end
 
+"An element of a matrix, converted to the type of the COM array."
 to_cell(::Type{Float64}, x) = Float64(x)
 to_cell(::Type{Variant}, x) = to_variant(x)
 to_cell(::Type{Variant}, ::Union{ExcelObject,AbstractArray}) =
     error("a cell cannot hold an object or another matrix")
 
+"Calls `f` with a pointer to the data of a COM array, locked meanwhile."
 function with_data(f, sa)
     p = Ref{Ptr{Cvoid}}(C_NULL)
     check(ccall((:SafeArrayAccessData, "oleaut32"), stdcall, Int32,
@@ -250,6 +272,7 @@ function with_data(f, sa)
         ccall((:SafeArrayUnaccessData, "oleaut32"), stdcall, Int32, (Ptr{Cvoid},), sa)
     end
 end
+"Copies a matrix into a COM array."
 fill_array(sa, ::Type{T}, m) where {T} = with_data(sa) do p
     for (i, x) in enumerate(m)
         unsafe_store!(Ptr{T}(p), to_cell(T, x), i)
@@ -261,11 +284,13 @@ function clear_variant(v::Variant)
     (v.vt == VT_BSTR || v.vt & VT_ARRAY != 0) || return
     clear_any(v)
 end
+"Frees the content of a VARIANT, whatever it is."
 clear_any(v::Variant) =
     ccall((:VariantClear, "oleaut32"), stdcall, Int32, (Ptr{Variant},), Ref(v))
 
 # ---------------------------------------------------------------- VARIANT -> Julia
 
+"The `DateTime` of an Excel date, which counts days since 1899-12-30."
 function to_datetime(x::Float64)
     DAY_ZERO + Millisecond(round(Int, x * MS_PER_DAY))
 end
@@ -301,6 +326,7 @@ function from_variant(v::Variant; owned=true)
     error("unsupported COM type: 0x$(string(vt; base=16))")
 end
 
+"The Julia array of a COM array, with the narrowest element type."
 function from_array(sa, vt)
     nd = ccall((:SafeArrayGetDim, "oleaut32"), stdcall, UInt32, (Ptr{Cvoid},), sa)
     dims = map(1:nd) do d
@@ -331,6 +357,7 @@ end
 const BUSY_TIMEOUT = Ref(10.0)
 
 # Rejected, retry later, and the one Excel gives while a cell is being edited.
+"Whether an error code means that Excel is busy and the call can be repeated."
 isbusy(hr) = hr % UInt32 in (0x80010001, 0x8001010a, 0x800ac472)
 
 "Repeats `f` while Excel is busy; `f` returns the COM code and whatever else is needed."
@@ -345,6 +372,7 @@ function retry_busy(f)
     end
 end
 
+"Calls a member of an object by its number, waiting if Excel is busy."
 function invoke_member(o::ExcelObject, id, kind, args, ids=Int32[]; name="")
     # COM wants the arguments reversed and the named ones first.
     vs = Variant[]
@@ -367,6 +395,7 @@ function invoke_member(o::ExcelObject, id, kind, args, ids=Int32[]; name="")
     end
 end
 
+"The Julia value of a result, freeing what COM returned."
 function deliver(v::Variant)
     v.vt == VT_DISPATCH && return from_variant(v)      # the object becomes ours
     try
@@ -390,6 +419,7 @@ macro gc_safe(call)
     end
 end
 
+"One call to `Invoke`. Returns the code, the result and the error details."
 function invoke_once(ptr, id, kind, vs, ids)
     res = Ref(Variant(VT_EMPTY))
     ex = Ref(ExcepInfo(0, 0, C_NULL, C_NULL, C_NULL, 0, C_NULL, C_NULL, 0))
@@ -428,7 +458,22 @@ function dispids(o::ExcelObject, names)
     error("Excel does not know $(join(unknown, ", ")) in $(join(names, ", "))")
 end
 
+"""
+In VBA `Range("A1,C1:C5")` always takes a comma. Over COM, Excel expects the list separator of
+Windows, which in many countries is `;`, so the comma is replaced. Commas inside a quoted sheet
+name are left alone.
+"""
+function local_ranges(o::ExcelObject, text::AbstractString)
+    ',' in text || return text
+    separator = getprop(o.Application, :International, xlListSeparator)
+    parts = split(text, '\''; keepempty=true)
+    join((isodd(i) ? replace(p, "," => separator) : p for (i, p) in enumerate(parts)), '\'')
+end
+local_ranges(::ExcelObject, x) = x
+
+"Calls a member with positional and named arguments."
 function call_member(o::ExcelObject, m::Member, args, kw)
+    m.name == "Range" && (args = map(a -> local_ranges(o, a), args))
     kind = m.kinds & (METHOD | GET)
     isempty(kw) && return invoke_member(o, m.id, kind, reverse(args); m.name)
     ids = dispids(o, (m.name, keys(kw)...))[2:end]
@@ -439,6 +484,7 @@ end
 
 const TYPES = Dict{GUID,TypeInfo}()
 
+"Calls method `i` of an interface that returns a pointer in its last argument."
 function out_ptr(p::Ptr{Cvoid}, i, args...)
     r = Ref{Ptr{Cvoid}}(C_NULL)
     hr = if isempty(args)
@@ -449,8 +495,10 @@ function out_ptr(p::Ptr{Cvoid}, i, args...)
     check(hr)
     r[]
 end
+"Reads a `T` at `d` bytes from a pointer: a field of a C structure."
 field(T, p, d) = unsafe_load(Ptr{T}(p + d))
 
+"The type information (`ITypeInfo`) of an object."
 function type_info_ptr(o::ExcelObject)
     p, r = getfield(o, :ptr), Ref{Ptr{Cvoid}}(C_NULL)
     check(retry_busy(() -> ccall(vmethod(p, 4), stdcall, Int32,
@@ -458,6 +506,7 @@ function type_info_ptr(o::ExcelObject)
     r[]
 end
 
+"The name of a member, or of the type itself with `id = -1`."
 function name_of(ti, id)
     r = Ref{Ptr{UInt16}}(C_NULL)
     check(ccall(vmethod(ti, 12), stdcall, Int32,
@@ -477,6 +526,7 @@ function type_attributes(ti)
     r
 end
 
+"Reads function `i` of a type as a `Member`."
 function read_member(ti, i)
     f = out_ptr(ti, 5, i)
     try
@@ -492,6 +542,7 @@ function read_member(ti, i)
     end
 end
 
+"Reads all the members of a type."
 function read_type(ti, nfuncs)
     d = Dict{String,Member}()
     for i in 0:nfuncs-1
@@ -507,6 +558,7 @@ function read_type(ti, nfuncs)
     TypeInfo(lstrip(name_of(ti, -1), '_'), d)
 end
 
+"The type of an object. It is read once and kept, because reading it is slow."
 function typeinfo(o::ExcelObject)
     t = getfield(o, :typeinfo)
     t === nothing || return t
@@ -533,6 +585,7 @@ constant(s::Symbol) = occursin(r"^(xl|rgb|mso)[A-Z0-9]", String(s)) && isdefined
 
 # ---------------------------------------------------------------- the VBA syntax
 
+"Finds a member by name, ignoring case as VBA does."
 function member(o::ExcelObject, s::Symbol)
     t = typeinfo(o)
     get(t.members, lowercase(String(s))) do
@@ -546,6 +599,7 @@ function member(o::ExcelObject, s::Symbol)
     end
 end
 
+"Reads a property, as in `r.Value`. A method waits for its parentheses."
 function Base.getproperty(o::ExcelObject, s::Symbol)
     m = member(o, s)
     (m.kinds & GET == 0 || m.required > 0) && return Pending(o, m)
@@ -569,6 +623,7 @@ Base.isvalid(d::AddressText, i::Integer) = isvalid(d.text, i)
 Base.iterate(d::AddressText, i::Integer=1) = iterate(d.text, i)
 Base.String(d::AddressText) = d.text
 
+"Assigns a property, as in `r.Value = 5`."
 function Base.setproperty!(o::ExcelObject, s::Symbol, v)
     m = member(o, s)
     m.kinds & (PUT | PUTREF) == 0 && error("$(typeinfo(o).name).$(m.name) is read-only")
@@ -611,6 +666,7 @@ of `range`, and returns the range it filled. `header` only matters for tables.
 put(r::ExcelObject, x; header=true) = put(r, to_matrix(x, header))
 put(r::ExcelObject, x::AbstractVector; header=true) =
     is_rowtable(x) ? put(r, to_matrix(x, header)) : put(r, reshape(x, :, 1))
+"Writes a matrix starting at the first cell of a range."
 function put(r::ExcelObject, m::AbstractMatrix; header=true)
     target = r.Cells(1, 1).Resize(size(m)...)
     target.Value = m
@@ -619,6 +675,7 @@ end
 
 "Matrix of a table; defined by the Tables extension."
 function to_matrix end
+"Whether a vector is a table given by rows, and not a column of values."
 is_rowtable(x) = eltype(x) <: NamedTuple       # the rows of Tables.rowtable
 
 """
@@ -635,6 +692,7 @@ function table(r::ExcelObject)
     allunique(names) || error("repeated column names: $(join(names, ", "))")
     NamedTuple{Tuple(names)}(Tuple(identity.(m[2:end, j]) for j in axes(m, 2)))
 end
+"The name of a column from its header; an empty one is numbered."
 column_name(::Missing, j) = Symbol("Column", j)
 column_name(x::Float64, _) = Symbol(isinteger(x) ? Int(x) : x)
 column_name(x, _) = Symbol(x)
@@ -649,12 +707,14 @@ getprop(o::ExcelObject, s::Symbol, args...; kw...) = call_member(o, member(o, s)
 
 # ---------------------------------------------------------------- finding Excel
 
+"Prepares COM in the current thread."
 function init_com()
     # MTA: works from any Julia thread, also when the garbage collector releases objects.
     hr = ccall((:CoInitializeEx, "ole32"), stdcall, Int32, (Ptr{Cvoid}, UInt32), C_NULL, 0)
     hr % UInt32 == 0x80010106 || check(hr)
 end
 
+"The class identifier of Excel. It fails if Excel is not installed."
 function excel_clsid()
     g = Ref(IID_NULL)
     check(ccall((:CLSIDFromProgID, "ole32"), stdcall, Int32, (Cwstring, Ptr{GUID}),
@@ -662,6 +722,7 @@ function excel_clsid()
     g[]
 end
 
+"The next window of a class inside another, or null."
 find_window(parent, kind, after=C_NULL) = ccall((:FindWindowExW, "user32"), stdcall, Ptr{Cvoid},
     (Ptr{Cvoid}, Ptr{Cvoid}, Cwstring, Ptr{Cvoid}), parent, after, kind, C_NULL)
 
@@ -697,6 +758,7 @@ function running()
     nothing
 end
 
+"Starts a new Excel, hidden."
 function launch()
     r = Ref{Ptr{Cvoid}}(C_NULL)
     check(ccall((:CoCreateInstance, "ole32"), stdcall, Int32,
@@ -713,6 +775,7 @@ With `new=true` it starts another one, separate and hidden (`xl.Visible = true`)
 """
 excel(; new=false) = get_excel(new, true)
 
+"The Excel for [`excel`](@ref) and [`workbook`](@ref), which decide if it needs a blank workbook."
 function get_excel(new, blank)
     Sys.iswindows() || error("LiveExcel only works on Windows, with Excel installed")
     init_com()

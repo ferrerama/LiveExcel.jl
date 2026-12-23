@@ -23,8 +23,10 @@ struct Sink
     own::GUID            # origin of that function's call in progress, or null
     origin::GUID            # origin of the incoming event
 end
+"Pointer to one field of a `Sink`."
 field_ptr(self, field::Symbol) = (i = Base.fieldindex(Sink, field);
     Ptr{fieldtype(Sink, i)}(self + fieldoffset(Sink, i)))
+"Writes at `p` the identifier of the call in progress."
 current_origin(p::Ptr{GUID}) =
     ccall((:CoGetCurrentLogicalThreadId, "ole32"), stdcall, Int32, (Ptr{GUID},), p)
 
@@ -33,6 +35,7 @@ function mark_own(self::Ptr{Sink})
     self == C_NULL || current_origin(field_ptr(self, :own))
     nothing
 end
+"Ends what `mark_own` started."
 function unmark_own(self::Ptr{Sink})
     self == C_NULL || unsafe_store!(field_ptr(self, :own), IID_NULL)
     nothing
@@ -40,20 +43,26 @@ end
 
 # These seven functions allocate no memory and do not call Excel. The object is never freed
 # (56 bytes per watcher), so there is no need to count references.
+"`QueryInterface`: accepts only the interfaces of a sheet's events."
 function sink_query(self::Ptr{Cvoid}, iid::Ptr{GUID}, r::Ptr{Ptr{Cvoid}})::Int32
     g = unsafe_load(iid)
     ok = g === IID_IUnknown || g === IID_IDispatch || g === IID_SheetEvents
     unsafe_store!(r, ok ? self : C_NULL)
     ok ? Int32(0) : 0x80004002 % Int32
 end
+"`AddRef` and `Release`: the object is never freed, so they do not count."
 sink_addref(::Ptr{Cvoid})::UInt32 = UInt32(1)
+"`GetTypeInfoCount`: there is no type information."
 function sink_count(::Ptr{Cvoid}, n::Ptr{UInt32})::Int32
     unsafe_store!(n, UInt32(0))
     Int32(0)
 end
+"`GetTypeInfo`: not implemented."
 sink_typeinfo(::Ptr{Cvoid}, ::UInt32, ::UInt32, ::Ptr{Cvoid})::Int32 = 0x80004001 % Int32
+"`GetIDsOfNames`: not implemented."
 sink_names(::Ptr{Cvoid}, ::Ptr{Cvoid}, ::Ptr{Cvoid}, ::UInt32, ::UInt32, ::Ptr{Cvoid})::Int32 =
     0x80004001 % Int32
+"`Invoke`: Excel reports an event, and the Julia task wakes up if the change is foreign."
 function sink_invoke(self::Ptr{Cvoid}, id::Int32, ::Ptr{Cvoid}, ::UInt32, ::UInt16,
     ::Ptr{Cvoid}, ::Ptr{Cvoid}, ::Ptr{Cvoid}, ::Ptr{Cvoid})::Int32
     if id == CHANGE || id == CALCULATE
@@ -67,6 +76,7 @@ function sink_invoke(self::Ptr{Cvoid}, id::Int32, ::Ptr{Cvoid}, ::UInt32, ::UInt
 end
 
 const VTABLE = Ref{Ptr{Ptr{Cvoid}}}(C_NULL)
+"The table of functions Excel calls, created once."
 function vtable()
     VTABLE[] == C_NULL || return VTABLE[]
     p = Ptr{Ptr{Cvoid}}(Libc.malloc(7 * sizeof(Ptr{Cvoid})))
@@ -101,6 +111,7 @@ mutable struct Watcher
 end
 const WATCHERS = Dict{String,Watcher}()
 
+"Subscribes a watcher to the events of a sheet."
 function connect(v::Watcher, sheet::ExcelObject)
     c, p, cookie = Ref{Ptr{Cvoid}}(C_NULL), Ref{Ptr{Cvoid}}(C_NULL), Ref{UInt32}(0)
     h = getfield(sheet, :ptr)
@@ -152,6 +163,7 @@ function on_change(f, r::ExcelObject)
     v
 end
 
+"The task of a watcher: waits for changes, reads the range and calls `f`."
 function watch(f, v, r, previous)
     retry = false
     while isopen(v)
@@ -202,10 +214,13 @@ function watch_closing(v, r)
     end
 end
 
+"Whether it is still watching."
 Base.isopen(v::Watcher) = isopen(v.wakeup)
+"Waits until it stops watching."
 Base.wait(v::Watcher) = wait(v.task)
 Base.show(io::IO, v::Watcher) =
     print(io, isopen(v) ? "Watching " : "Not watching ", v.place)
+"Stops watching. Closing it twice does no harm."
 function Base.close(v::Watcher)
     p, v.point = v.point, C_NULL
     if p != C_NULL

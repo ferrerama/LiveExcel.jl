@@ -1,200 +1,31 @@
-# Uses its own Excel, apart from any already open, and closes it at the end.
-using LiveExcel, DataFrames, Dates, Test
+using Aqua
+using LiveExcel
+using Test
 
-LiveExcel.init_com()
-other_open = LiveExcel.find_window(C_NULL, "XLMAIN") != C_NULL
-xl = excel(new=true)
-try
-    xl.DisplayAlerts = false
-    wb = xl.Workbooks.Add()
-    h = wb.Worksheets(1)
-    @testset "LiveExcel" begin
-        @testset "values" begin
-            c = h.Range("A1")
-            for v in (3.5, "ñandú €😀", true, false, DateTime(2026, 12, 22, 10, 30), 1e12, -7)
-                c.Clear(); c.Value = v
-                @test c.Value == v
-            end
-            c.Clear(); @test c.Value === missing
-            c.Value = Date(2026, 12, 22); @test c.Value == DateTime(2026, 12, 22)
-            c.Clear(); c.Formula = "=NA()"; @test c.Value == ExcelError(2042); @test string(c.Value) == "#N/A"
-            c.Value = NaN; @test c.Value == ExcelError(2036)
-            c.Clear(); c.NumberFormat = "\$#,##0.00"; c.Value = 12.5; @test c.Value == 12.5
-            c.Clear()
-        end
-        @testset "matrices" begin
-            m = [1.0 2 3; 4 5 6]
-            h.Range("B2:D3").Value = m
-            @test h.Range("B2:D3").Value == m
-            @test h.Range("B2:D3").Value isa Matrix{Float64}
-            @test h.Range("D2").Value == 3 && h.Range("B3").Value == 4
-            x = Any["Total" 1; missing Date(2026, 1, 2); true "fin"]
-            h.Range("F1").Resize(3, 2).Value = x
-            y = h.Range("F1:G3").Value
-            @test isequal(y, Any["Total" 1.0; missing DateTime(2026, 1, 2); true "fin"])
-            h.Range("I1:I3").Value = [10, 20, 30]
-            @test h.Range("I1:I3").Value == [10.0 20 30]'
-        end
-        @testset "like VBA" begin
-            r = h.Range("B2")
-            @test r.Offset(1, 0).Value == 4
-            @test r.Offset(1, 2).Address == "\$D\$3"
-            @test h.Cells(3, 4).Value == 6
-            h.Cells(5, 2).Value = 9; @test h.Range("B5").Value == 9
-            h.Cells[6, 2] = 8; @test h.Range("B6").Value == 8
-            r.Font.Bold = true; @test r.Font.Bold === true
-            r.Interior.Color = 255; @test r.Interior.Color == 255
-            h.Range("K1").Formula = "=SUM(B2:D3)"; @test h.Range("K1").Value == 21
-            @test xl.WorksheetFunction.Max(h.Range("B2:D3")) == 6
-            @test h.Cells(h.Rows.Count, 9).End(xlUp).Row == 3
-            h.Name = "Data"; @test wb.Worksheets("Data").Name == "Data"
-            wb.Worksheets.Add(After=wb.Worksheets(1)).Name = "Other"
-            @test [s.Name for s in wb.Worksheets][1:2] == ["Data", "Other"]
-            h.Range("I1:I3").Sort(Key1=h.Range("I1"), Order1=xlDescending)
-            @test h.Range("I1:I3").Value == [30.0 20 10]'
-            g = h.ChartObjects().Add(300, 10, 250, 150).Chart
-            g.ChartType = xlLine; g.SetSourceData(h.Range("I1:I3"))
-            @test h.ChartObjects().Count == 1
-            @test :Value in propertynames(r)
-        end
-        @testset "even more like VBA" begin
-            r = h.Range("B2:D4")
-            @test r.Address(false, false) == "B2:D4" && r.Address(RowAbsolute=false) == "\$B2:\$D4"
-            s::String = r.Address
-            @test s == "\$B\$2:\$D\$4" == "$(r.Address)" && length(r.Address) == 9
-            @test r.Address in Set([s]) && h.Range(r.Address).Count == 9
-            @test xlUp === -4162 && constant(:xlUp) === xlUp
-            @test_throws ErrorException constant(:xlNoSuchThing)
-            @test_throws ErrorException constant(:excel)
-            r.Interior.Color = rgbRed; @test r.Interior.Color == 255
-            @test getprop(xl, :International, xlDecimalSeparator) isa String
-            # Without parentheses it does not run, and warns. First let the previous check finish.
-            c = h.Range("Q1"); c.Value = 1; sleep(2.2)
-            @test_logs (:warn, r"ClearContents did not run") (c.ClearContents; sleep(2.2))
-            @test c.Value == 1
-            @test_logs (c.ClearContents(); c.Font; h.Range; sleep(2.2))
-            @test c.Value === missing
-            @test isempty(LiveExcel.UNCALLED)
-        end
-        @testset "errors" begin
-            @test_throws COMError h.Range("not a range")
-            @test_throws ErrorException h.Rnge
-            @test_throws ErrorException (h.Range("A1").Value = 1 + 2im)
-            @test_throws ErrorException (h.Range("A1").Row = 3)
-        end
-        @testset "saving" begin
-            mktempdir() do d
-                f = joinpath(d, "out_ptr.xlsx")
-                wb.SaveCopyAs(f)
-                @test isfile(f)
-                g = joinpath(d, "new.xlsx")
-                a = workbook(g; xl); @test isfile(g)               # creates it
-                a.Worksheets(1).Range("A1").Value = 5
-                n = xl.Workbooks.Count
-                @test workbook(g; xl).Worksheets(1).Range("A1").Value == 5 && xl.Workbooks.Count == n
-                a.Close(true)
-                b = workbook(g; xl)                                # opens it
-                @test b.Worksheets(1).Range("A1").Value == 5
-                b.Close(false)
-            end
-        end
-        @testset "tables" begin
-            t = wb.Worksheets("Other")
-            df = DataFrame(date=[Date(2026, 1, 31), Date(2026, 2, 28)], sales=[10.5, missing],
-                region=["Norte", "Sur"])
-            r = put(t.Range("B2"), df)
-            @test getprop(r, :Address, false, false) == "B2:D4"
-            v = DataFrame(table(t.Range("C3")))
-            @test names(v) == names(df)
-            @test Date.(v.date) == df.date && isequal(v.sales, df.sales) && v.region == df.region
-            @test getprop(put(t.Range("H1"), df; header=false), :Address, false, false) == "H1:J2"
-            @test put(t.Range("L1"), [1, 2, 3]).Value == [1.0 2 3]'
-            @test put(t.Range("N1"), [(a=1, b=2)]).Value == ["a" "b"; 1.0 2.0]
-            @test_throws ErrorException put(t.Range("P1"), 1 + 2im)
-            t.Range("R1:S1").Value = ["x" "x"]; t.Range("R2:S2").Value = [1 2]
-            @test_throws ErrorException table(t.Range("R1:S2"))
-        end
-        @testset "events" begin
-            wait_until(f) = (t = time(); while !f() && time() - t < 5; sleep(0.01); end; f())
-            e = wb.Worksheets.Add(); r = e.Range("B1:B3"); d = e.Range("D1")
-            calls = Ref(0)
-            v = on_change(x -> (calls[] += 1; d.Value = sum(skipmissing(x))), r)
-            e.Range("B2").Value = 5
-            @test wait_until(() -> d.Value === 5.0)
-            n = calls[]; e.Range("A9").Value = 1; sleep(0.3)
-            @test calls[] == n                          # another cell does not notify
-            e.Range("B3").Formula = "=A9*2"; e.Range("A9").Value = 10
-            @test wait_until(() -> d.Value === 25.0)        # through a formula
-            for i in 1:1000                             # no deadlock with the garbage collector
-                e.Range("B1").Value = i
-                i % 50 == 0 && (GC.gc(false); yield())
-            end
-            @test wait_until(() -> d.Value === 1025.0)
-            v2 = on_change(identity, r)
-            @test !isopen(v) && isopen(v2)              # same range: replaces
-            close(v2); @test !isopen(v2)
-            v3 = on_change(identity, r); e.Delete()
-            @test wait_until(() -> !isopen(v3))             # the sheet was deleted
-            wait(v3); @test isempty(LiveExcel.WATCHERS)
-        end
-        @testset "no loops" begin
-            e = wb.Worksheets.Add(); a = e.Range("A1"); b = e.Range("B1"); c = e.Range("C1:C2")
-            wait_until(f) = (t = time(); while !f() && time() - t < 5; sleep(0.01); end; f())
-            settled(n) = (sleep(0.6); n[])
-            # Writes a different value to its own range every time.
-            n = Ref(0); v = on_change(x -> (n[] += 1; a.Value = x + 1), a)
-            a.Value = 10; @test wait_until(() -> a.Value === 11.0); @test settled(n) == 1
-            a.Value = 20; @test wait_until(() -> a.Value === 21.0); @test settled(n) == 2
-            e.Range("Z1").Value = 1; @test settled(n) == 2
-            a.Value = 11; @test wait_until(() -> a.Value === 12.0); @test settled(n) == 3
-            close(v)
-            # Loop through a formula: C2 depends on D1, and the function writes D1.
-            e.Range("C2").Formula = "=D1+1"
-            m = Ref(0); v = on_change(x -> (m[] += 1; e.Range("D1").Value = sum(skipmissing(x))), c)
-            e.Range("C1").Value = 5; @test wait_until(() -> m[] == 1); @test settled(m) == 1
-            close(v)
-            # Someone writes while the function works: that change is not lost.
-            seen = []; v = on_change(b) do x
-                push!(seen, x); b.Value = x * 100; sleep(0.5)
-            end
-            b.Value = 1; wait_until(() -> b.Value === 100.0); b.Value = 2
-            @test wait_until(() -> b.Value === 200.0); sleep(0.8)
-            @test seen == [1.0, 2.0]
-            # If the function fails after writing, it is not repeated either.
-            close(v); k = Ref(0)
-            @test_logs (:error,) match_mode = :any begin
-                v = on_change(x -> (k[] += 1; b.Value = x + 1; error("on purpose")), b)
-                b.Value = 7; wait_until(() -> k[] == 1); sleep(0.6)
-            end
-            @test k[] == 1 && b.Value == 8
-            close(v)
-        end
-        @testset "memory" begin
-            for _ in 1:3000; h.Range("A1").Font; end
-            GC.gc(); GC.gc(); @test h.Range("B2").Value == 1
-        end
-        @testset "find by window" begin
-            xl.Visible = true
-            y = LiveExcel.from_window(Ptr{Cvoid}(xl.Hwnd))
-            @test y !== nothing && y.Hwnd == xl.Hwnd
-        end
-        # With another Excel open, excel() could attach to that one: not tested.
-        other_open || @testset "running and busy" begin
-            @test excel().Hwnd == xl.Hwnd
-            w = LiveExcel.find_window(LiveExcel.find_window(Ptr{Cvoid}(xl.Hwnd), "XLDESK"), "EXCEL7")
-            key(k) = ccall((:PostMessageW, "user32"), stdcall, Int32,
-                (Ptr{Cvoid}, UInt32, UInt, Int), w, 0x100, k, 0)
-            h.Activate(); c = h.Range("M1")
-            key(0x71); sleep(0.7)                     # F2: starts editing the cell
-            LiveExcel.BUSY_TIMEOUT[] = 0.5
-            @test_throws COMError c.Value = 5
-            LiveExcel.BUSY_TIMEOUT[] = 10.0
-            @async (sleep(1); key(0x1B))              # Esc
-            c.Value = 7
-            @test c.Value == 7
-        end
+"Whether Excel is installed. GitHub runners do not have it."
+function has_excel()
+    Sys.iswindows() || return false
+    LiveExcel.init_com()
+    try
+        LiveExcel.excel_clsid()
+        true
+    catch e
+        e isa COMError || rethrow()
+        false
     end
-    wb.Close(false)
-finally
-    xl.Quit()
+end
+
+@testset "LiveExcel.jl" begin
+    @testset "Aqua" begin
+        Aqua.test_all(LiveExcel)
+    end
+
+    include("package.jl")                               # any system
+    Sys.iswindows() && include("com.jl")                # Windows, without Excel
+    if has_excel()
+        include("excel.jl")
+        include("examples.jl")
+    else
+        @info "Excel is not installed: the tests that need it are skipped"
+    end
 end

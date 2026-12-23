@@ -1,107 +1,88 @@
 # LiveExcel.jl
 
+[![docs dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://ferrerama.github.io/LiveExcel.jl/dev/)
+[![CI](https://github.com/ferrerama/LiveExcel.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/ferrerama/LiveExcel.jl/actions/workflows/CI.yml)
+[![Aqua QA](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Julia](https://img.shields.io/badge/Julia-1.10%2B-9558B2?logo=julia)](https://julialang.org)
+
 Drive a running Excel from Julia, with the same syntax as VBA.
 Julia does the math and Excel shows the results.
 
-It talks to Excel directly over COM, with `ccall`: no Python, no PowerShell.
-Windows only, with Excel installed. Needs Julia 1.10 or newer.
-
-If you have written Excel macros, you already know how to use it.
-
-## Installation
-
-With the repo cloned, from Julia:
+If you have written Excel macros, you already know how to use it:
 
 ```julia
-using Pkg
-Pkg.develop(path="path/to/LiveExcel.jl")
+using LiveExcel
+
+xl = excel()                            # the running Excel; starts it if there is none
+h = xl.ActiveSheet
+
+h.Range("A1:A3").Value = [10, 20, 30]
+h.Range("A4").Formula = "=SUM(A1:A3)"
+h.Range("A4").Font.Bold = true
+h.Cells(h.Rows.Count, 1).End(xlUp).Row  # 4
 ```
 
-`DataFrames` is optional: if you load it, its tables can be written directly.
-
-## Usage
+And the sheet can call Julia back:
 
 ```julia
-using LiveExcel, DataFrames
-
-xl = excel()                    # the running Excel; starts it if there is none
-h  = xl.ActiveSheet
-# or the workbook of a file, opened or created if needed:
-h  = workbook(joinpath(@__DIR__, "sales.xlsx")).Worksheets(1)
-
-h.Range("A1").Value = 3.5
-h.Range("A1").Font.Bold = true
-h.Range("D1").Formula = "=SUM(A1:B3)"
-h.Range("A1").Offset(1, 0).Value
-```
-
-Reading and writing whole tables:
-
-```julia
-put(h.Range("A1"), df)          # DataFrame, matrix or vector (as a column)
-df = DataFrame(table(h.Range("A1")))    # the table around A1
-m  = h.Range("A2:C100").Value   # a matrix
-```
-
-Constants (`xlUp`, `rgbRed`...) and named arguments are the ones from VBA:
-
-```julia
-h.Cells(h.Rows.Count, 1).End(xlUp).Row
-h.Range("A1:B3").Sort(Key1=h.Range("A1"), Order1=xlDescending)
-h.Range("A1").Interior.Color = rgbRed
-h.Range("A1").Address(false, false)     # "A1"
-```
-
-| Function | What for |
-|---|---|
-| `excel()` | The running Excel, or a new one if there is none; `excel(new=true)` starts another, hidden |
-| `workbook(path)` | The workbook of a file: uses it, opens it or creates it |
-| `put(range, data)` | Writes a table, matrix or vector starting at that cell |
-| `table(range)` | Reads a table, with the first row as names |
-| `on_change(f, range)` | Calls `f` when the range changes |
-| `getprop(object, :Property, ...)` | A property with optional arguments |
-| `constant(:xlUp)` | A constant given its name; in code, just write `xlUp` |
-| `omitted` | Skips an optional argument |
-
-Everything else is Excel's own properties and methods, with their usual names.
-
-## Recalculating on its own: `on_change`
-
-```julia
-v = on_change(h.Range("B1:B5")) do x
-    h.Range("D1").Value = sum(skipmissing(x))
+v = on_change(h.Range("A1:A3")) do x    # runs every time the range changes
+    h.Range("C1").Value = maximum(skipmissing(x))
 end
 ```
 
-Every time `B1:B5` changes, by hand or through a formula, Excel notifies Julia and the function runs.
-Several changes in quick succession may arrive together, always with the latest value.
+## Installation
 
-- Julia must stay open; a program that does not leave the console open ends with `wait(v)`.
-- `close(v)` stops watching. Watching the same range again, in the same console,
-  replaces the previous watcher. Two open Julia consoles both watch.
-- If the function fails, it shows the error and keeps watching.
-- When the workbook is closed or the sheet deleted, it stops watching by itself.
-- The function may write to the range it watches: its own changes do not call it again,
-  not even through a formula. What someone types by hand meanwhile does count.
-- Two watchers that write to each other can go around in circles, as in VBA.
+LiveExcel.jl needs Windows, desktop Excel and Julia 1.10 or newer. It is installed from GitHub:
 
-## Differences from VBA
+```julia
+using Pkg
+Pkg.add(url = "https://github.com/ferrerama/LiveExcel.jl")
+```
 
-- Methods always take parentheses: `wb.Save()`. Without them it does not run, and you get a warning.
-- `.Value` is always written: Julia has no default property when assigning.
-- There is no `With`: keep the object, `f = r.Font`, and use `f.Bold = true`.
-- An empty cell is `missing`, a date is a `DateTime` and an error is an `ExcelError` (`#N/A`).
-- `NaN` and `Inf` do not exist in Excel: they become `#NUM!`.
-- Of Excel's events, only change notifications are available, with `on_change`.
+It talks to Excel directly over COM. Its only dependency is `Dates`, from Julia's standard library.
 
-Passing a whole matrix at once is much faster than going cell by cell.
+## Functions
 
-## When Excel is closed
+| Function | What for |
+|---|---|
+| `excel()` | The running Excel, or a new one if there is none |
+| `workbook(path)` | The workbook of a file: uses it, opens it or creates it |
+| `put(range, data)` | Writes a `DataFrame`, matrix or vector starting at that cell |
+| `table(range)` | Reads a table, with the first row as names |
+| `on_change(f, range)` | Calls `f` when the range changes |
 
-If you close Excel with the X while the Julia console is still open, Excel stays hidden in memory.
-`excel()` and `workbook()` show it again; it ends when Julia does.
+Everything else is Excel's own object model, with its usual names and constants.
 
-## Tests
+## Documentation
 
-`test/runtests.jl` starts its own Excel and closes it at the end.
-The busy-Excel test is skipped if another Excel is already open.
+- [User manual](docs/src/manual.md)
+- [Examples](docs/src/examples.md)
+- [Coming from VBA](docs/src/vba.md)
+
+## Application: a live company valuation
+
+[`examples/valuation.jl`](examples/valuation.jl) combines LiveExcel.jl with [CorporateFinance.jl](https://github.com/ferrerama/CorporateFinance.jl).
+The assumptions are typed in Excel; Julia computes the cost of capital, the DCF, the equity value and a sensitivity table, and updates them on every change.
+
+![Company valuation in Excel, calculated by Julia](docs/src/assets/valuation.png)
+
+To present a valuation as a LaTeX report instead, see [juliatex](https://github.com/ferrerama/juliaTex).
+
+## When to use another package
+
+LiveExcel.jl works with an open Excel. To read or write `.xlsx` files without Excel, or on Linux and macOS, use [XLSX.jl](https://github.com/JuliaData/XLSX.jl).
+
+## Running the tests
+
+```julia
+using Pkg
+Pkg.test("LiveExcel")
+```
+
+GitHub's runners do not have Excel. There, CI checks that the package loads on Linux and Windows and tests the COM layer with another Windows object.
+The tests that drive Excel run on any computer that has it installed.
+
+## License
+
+LiveExcel.jl is licensed under the [MIT License](LICENSE).

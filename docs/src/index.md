@@ -1,0 +1,28 @@
+# LiveExcel.jl
+
+Drive a running Excel from Julia, with the same syntax as VBA.
+Julia does the math and Excel shows the results.
+
+```julia
+using LiveExcel
+
+xl = excel()                            # the running Excel; starts it if there is none
+h = xl.ActiveSheet
+h.Range("A1:A3").Value = [10, 20, 30]
+h.Range("A4").Formula = "=SUM(A1:A3)"
+h.Range("A4").Value                     # 60.0
+h.Range("A4").Font.Bold = true
+```
+
+- [User manual](manual.md): every feature, step by step.
+- [Examples](examples.md): a loan schedule and a company valuation that recalculate live.
+- [Coming from VBA](vba.md): what is the same and what is not.
+- [Reference](reference.md): the functions of the package.
+
+## Requirements
+
+Windows, desktop Excel and Julia 1.10 or newer.
+The package loads on other systems, but there `excel()` gives an error.
+
+It talks to Excel directly over COM, with `ccall`.
+Its only dependency is `Dates`, from Julia's standard library.
