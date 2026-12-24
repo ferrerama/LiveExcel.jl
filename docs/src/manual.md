@@ -4,7 +4,7 @@
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/ferrerama/LiveExcel.jl", rev = "v0.1.0")
+Pkg.add(url = "https://github.com/ferrerama/LiveExcel.jl", rev = "v0.2.0")
 ```
 
 Without `rev`, it follows the development version on `main`.
@@ -144,6 +144,7 @@ end
 - `close(v)` stops watching. Watching the same range again replaces the previous watcher.
 - If the function fails, the error is shown and it keeps watching.
 - The function may write to the range it watches: its own changes do not call it again.
+- What you type is never overwritten by an old result: if the watched range changes while the function works, the function stops before writing there and runs again with the new value.
 - Two watchers that write to each other's range can go around in circles.
 - It stops by itself when the workbook is closed or the sheet is deleted.
 
@@ -171,6 +172,7 @@ total = workbook(wb -> wb.Worksheets(1).Range("B10").Value, "sales.xlsx")
 
 - It returns what the block returns. Take out values, not ranges: the workbook is closed at the end.
 - If the block fails, nothing is saved.
+- If another program changes the file meanwhile, its changes are kept: `workbook` gives an error and saves nothing.
 - If the file is already open in the running Excel, the block works on it there. It is saved, along with any change you had pending, and stays open.
 
 If Excel is installed, a hidden Excel edits the `.xlsx`, and everything in this manual is available.

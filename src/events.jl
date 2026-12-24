@@ -94,6 +94,57 @@ function vtable()
     VTABLE[] = p
 end
 
+# While the function of a watcher works, someone may type in the range it watches. If the
+# function then wrote there, what they typed would be lost. So before each of its writes on
+# that range we look whether it changed; if it did, the function stops and runs again.
+
+"The watched range while its function works, and what it is expected to hold."
+mutable struct InputGuard
+    const range::ExcelObject
+    const self::Ptr{Sink}
+    foreign::Int            # changes made by others when `value` was read
+    value::Any
+end
+
+"Stops the function of a watcher when the range it watches has a newer value."
+struct InputChanged <: Exception end
+Base.showerror(io::IO, ::InputChanged) =
+    print(io, "the watched range changed while the function was working; it runs again with the new value")
+
+"How many changes made by others a watcher has seen."
+foreign_changes(self) = unsafe_load(field_ptr(self, :foreign))
+
+"The guard of the watched range, if this call may write on it from the function of a watcher."
+function input_guard(o::ExcelObject, kind)
+    guard = get(task_local_storage(), :LiveExcelInput, nothing)
+    guard === nothing && return nothing
+    kind & (PUT | PUTREF) != 0 || kind == METHOD || return nothing
+    typeinfo(o).name == "Range" || return nothing
+    try
+        guard.range.Application.Intersect(o, guard.range) === nothing ? nothing : guard
+    catch e
+        e isa COMError && !isbusy(e.code) || rethrow()
+        nothing                                     # on another sheet
+    end
+end
+
+"Throws if the watched range does not hold what it is expected to."
+function check_input(g::InputGuard)
+    n = foreign_changes(g.self)
+    n == g.foreign && return
+    isequal(g.range.Value, g.value) || throw(InputChanged())
+    g.foreign = n
+    nothing
+end
+
+"Notes what the function itself wrote on the range it watches."
+function wrote_input(g::InputGuard)
+    x = g.range.Value
+    # If someone else wrote at the same time, it stays as it was: the next write will notice.
+    foreign_changes(g.self) == g.foreign && (g.value = x)
+    nothing
+end
+
 "What `on_change` returns: `close(v)` stops watching and `wait(v)` waits for it to end."
 mutable struct Watcher
     place::String
@@ -144,7 +195,8 @@ Calls `f(value)` every time the value of `range` changes, also when a formula ch
 Works while Julia stays open; in a standalone program, end with `wait(...)`.
 Watching the same range again replaces the previous watcher.
 
-`f` may write to the range it watches: its own changes do not call it again.
+`f` may write to the range it watches: its own changes do not call it again. If someone changes
+the range while `f` works, `f` does not write over it: it stops there and runs again with the new value.
 """
 function on_change(f, r::ExcelObject)
     place = getprop(r, :Address, External=true)
@@ -170,21 +222,25 @@ function watch(f, v, r, previous)
         try
             retry ? sleep(0.2) : wait(v.wakeup)
             retry = false
-            foreign = unsafe_load(field_ptr(v.self, :foreign))
+            foreign = foreign_changes(v.self)
             new = r.Value
             isequal(new, previous) && continue
             previous = new
+            guard = InputGuard(r, v.self, foreign, new)
             try
-                task_local_storage(() -> Base.invokelatest(f, new), :LiveExcel, v.self)
+                task_local_storage(:LiveExcel, v.self) do
+                    task_local_storage(() -> Base.invokelatest(f, new), :LiveExcelInput, guard)
+                end
             finally
-                # What f changed in the range is already seen, unless someone else wrote too.
+                # What f changed in the range is already seen. If someone else wrote meanwhile,
+                # only what f wrote itself: any other value is new.
                 x = r.Value
-                unsafe_load(field_ptr(v.self, :foreign)) == foreign && (previous = x)
+                previous = foreign_changes(v.self) == foreign ? x : guard.value
             end
         catch e
             isopen(v) || break
-            if e isa COMError && isbusy(e.code)
-                # Someone is typing in another cell: try again when they finish.
+            if e isa InputChanged || e isa COMError && isbusy(e.code)
+                # Someone changed the range, or is typing in another cell: try again.
                 retry, previous = true, Omitted()
             elseif e isa COMError && isgone(r)
                 close(v)

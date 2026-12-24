@@ -381,12 +381,15 @@ function invoke_member(o::ExcelObject, id, kind, args, ids=Int32[]; name="")
         for a in args
             push!(vs, to_variant(a))
         end
+        guard = input_guard(o, kind)                # see events.jl
         hr, res, desc = retry_busy() do
+            guard === nothing || check_input(guard)
             hr, res, ex = GC.@preserve o args invoke_once(getfield(o, :ptr), id, kind, vs, ids)
             desc = read_bstr(ex.description)
             foreach(free_bstr, (ex.source, ex.description, ex.help))
             hr % UInt32 == 0x80020009 ? ex.scode : hr, res, desc    # DISP_E_EXCEPTION
         end
+        guard === nothing || hr < 0 || wrote_input(guard)
         hr >= 0 && return deliver(res)
         text = !isempty(desc) ? desc : hr % UInt32 == 0x800a03ec ?
             "Excel rejected the operation or its arguments" : error_text(hr % UInt32)
@@ -890,6 +893,7 @@ function edit_file(f, xl, path)
         wb.ReadOnly && error("$path is read-only or open in another program")
         result = f(wb)
         if !exists
+            isfile(path) && error("$path was created by another program meanwhile; nothing was saved")
             wb.SaveAs(path; FileFormat=file_format(path))
         elseif !wb.Saved
             wb.Save()

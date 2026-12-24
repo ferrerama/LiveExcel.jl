@@ -80,14 +80,28 @@ to_file(x::Real) = (f = Float64(x); isfinite(f) ? f : ExcelError(2036))
 to_file(x::Union{AbstractString,Symbol,AbstractChar}) = String(string(x))
 to_file(x) = error("cannot write a value of type $(typeof(x)) in a cell")
 
-"Writes a file, with a clear message if another program has it."
-function write_file(path, bytes)
+"What identifies the content of a file, to know whether it changed; `nothing` if there is no file."
+fingerprint(path) = isfile(path) ? hash(read(path)) : nothing
+
+"Saves the bytes of a file, unless another program changed it since it was read."
+function write_file(b, bytes)
+    path = ispath(b.path) ? realpath(b.path) : b.path
+    temporary = tempname(dirname(path); cleanup=false)
     try
-        write(path, bytes)
+        fingerprint(path) == b.fingerprint ||
+            error("$path was changed by another program meanwhile; nothing was saved")
+        isfile(path) && close(open(path, "r+"))     # fails if it cannot be written
+        # In another file first and then in its place, so a failure never leaves it half written.
+        write(temporary, bytes)
+        isfile(path) && chmod(temporary, filemode(path) & 0o777)
+        ccall(:jl_fs_rename, Int32, (Cstring, Cstring), temporary, path) == 0 ||
+            error("$path could not be saved: it is read-only or open in another program")
     catch e
+        rm(temporary; force=true)
         e isa SystemError || e isa Base.IOError || rethrow()
         error("$path could not be saved: it is read-only or open in another program")
     end
+    b.fingerprint = hash(bytes)
     nothing
 end
 

@@ -15,6 +15,7 @@ mutable struct CsvBook
     const ending::String
     const encoding::Symbol          # :utf8, :utf8mark or :windows
     edited::Bool
+    fingerprint::Union{Nothing,UInt}    # of the file when it was read
 end
 
 # Windows-1252, which many programs use for CSV: the bytes 0x80 to 0x9f.
@@ -31,8 +32,9 @@ end
 
 "Reads a CSV file; if it does not exist, an empty one."
 function CsvBook(path)
-    isfile(path) || return CsvBook(path, CsvLine[], ',', '.', "\r\n", :utf8mark, true)
+    isfile(path) || return CsvBook(path, CsvLine[], ',', '.', "\r\n", :utf8mark, true, nothing)
     b = read(path)
+    original = hash(b)                                # before String, which empties the bytes
     0x00 in b && error("$path is not in UTF-8 or Windows-1252")
     encoding = !isvalid(String, b) ? :windows : first(b, 3) == [0xef, 0xbb, 0xbf] ? :utf8mark : :utf8
     s = encoding == :windows ? from_windows(b) : String(encoding == :utf8 ? b : b[4:end])
@@ -42,7 +44,7 @@ function CsvBook(path)
     # With semicolons the decimal mark is usually a comma: it is, if some number has it.
     has(re) = any(f -> occursin(re, f), Iterators.flatten(l.fields for l in lines))
     comma = separator != ',' && has(r"^-?\d+,\d+$") && !has(r"^-?\d+\.\d+$")
-    CsvBook(path, lines, separator, comma ? ',' : '.', ending, encoding, false)
+    CsvBook(path, lines, separator, comma ? ',' : '.', ending, encoding, false, original)
 end
 
 "The separator of a CSV: the most frequent one in its first line, outside quotes."
@@ -147,6 +149,6 @@ end
 function save_book(b::CsvBook)
     b.edited || return
     s = join(join(l.fields, b.separator) * l.ending for l in b.lines)
-    write_file(b.path, b.encoding == :windows ? to_windows(s) :
+    write_file(b, b.encoding == :windows ? to_windows(s) :
         Vector{UInt8}(b.encoding == :utf8mark ? "\ufeff" * s : s))
 end

@@ -296,6 +296,44 @@ q = wb.Worksheets.Add(); q.Name = "a,b"; q.Range("A1").Value = 7
             @test k[] == 1 && b.Value == 8
             close(v)
         end
+        @testset "what the user types is not overwritten" begin
+            e = wb.Worksheets.Add(); b = e.Range("B1:B2"); one = e.Range("B1")
+            settle(f) = (t = time(); while !f() && time() - t < 5; sleep(0.02); end; sleep(0.5); f())
+            # Someone changes the range while the function works, before it writes there.
+            seen, ends = [], Ref(0)
+            v = on_change(b) do x
+                push!(seen, x[1]); sleep(0.6)
+                put(one, [x[1] * 100, 0]); e.Range("D1").Value = x[1]; ends[] += 1
+            end
+            one.Value = 1; sleep(0.3); one.Value = 2
+            @test settle(() -> one.Value === 200.0)
+            @test seen == [1, 2] && ends[] == 1 && e.Range("D1").Value == 2
+            # Changes in other cells neither stop it nor are lost, not even if it writes twice.
+            empty!(seen); close(v)
+            v = on_change(one) do x
+                push!(seen, x); one.Value = x + 1; sleep(0.6); one.Value = x + 2
+            end
+            one.Value = 10; sleep(0.3); e.Range("F1").Value = "typed"
+            @test settle(() -> one.Value === 12.0)
+            @test seen == [10] && e.Range("F1").Value == "typed"
+            # Between its two writes too.
+            empty!(seen); one.Value = 20; sleep(0.3); one.Value = 30
+            @test settle(() -> one.Value === 32.0) && seen == [20, 30]
+            close(v)
+        end
+        @testset "put only touches its range" begin
+            e = wb.Worksheets.Add(); e.Range("A1:F6").Value = fill(9.0, 6, 6)
+            put(e.Range("B2"), [1 2; 3 4])
+            m = fill(9.0, 6, 6); m[2:3, 2:3] = [1 2; 3 4]
+            @test e.Range("A1:F6").Value == m
+        end
+        @testset "a file created meanwhile" begin
+            mktempdir() do d
+                f = joinpath(d, "new.xlsx")
+                @test_throws "created by another program" workbook(b -> write(f, "mine"), f)
+                @test read(f, String) == "mine"
+            end
+        end
         @testset "memory" begin
             for _ in 1:3000; h.Range("A1").Font; end
             GC.gc(); GC.gc(); @test h.Range("B2").Value == 1
@@ -318,6 +356,14 @@ q = wb.Worksheets.Add(); q.Name = "a,b"; q.Range("A1").Value = 7
             key(k) = ccall((:PostMessageW, "user32"), stdcall, Int32,
                 (Ptr{Cvoid}, UInt32, UInt, Int), w, 0x100, k, 0)
             h.Activate(); c = h.Range("M1")
+            # Someone is typing in the cell when the function writes on it.
+            c.Select(); seen = []
+            v = on_change(x -> (push!(seen, x); sleep(1); c.Value = x * 100), c)
+            c.Value = 1; sleep(0.4)
+            ccall((:PostMessageW, "user32"), stdcall, Int32, (Ptr{Cvoid}, UInt32, UInt, Int), w, 0x102, UInt('7'), 0)
+            sleep(1.5); key(0x0d); sleep(3)
+            @test seen == [1, 7] && c.Value == 700
+            close(v); c.Select()
             key(0x71); sleep(0.7)                     # F2: starts editing the cell
             LiveExcel.BUSY_TIMEOUT[] = 0.5
             @test_throws COMError c.Value = 5

@@ -155,6 +155,7 @@ mutable struct XlsxBook
     styles::Union{Nothing,Vector{String}}   # the XML of each cell style
     formats::Dict{Int,String}               # the custom number formats
     edited::Bool
+    fingerprint::Union{Nothing,UInt}        # of the file when it was read
 end
 
 "A sheet of an .xlsx. Its cells are read the first time they are needed."
@@ -194,14 +195,15 @@ end
 
 "Reads an .xlsx file; if it does not exist, an empty one."
 function XlsxBook(path)
-    new = !isfile(path)
-    entries = new ? [ZipEntry(k, v) for (k, v) in empty_xlsx(path)] : read_zip(read(path))
+    bytes = isfile(path) ? read(path) : nothing
+    new = bytes === nothing
+    entries = new ? [ZipEntry(k, v) for (k, v) in empty_xlsx(path)] : read_zip(bytes)
     parts = Dict{String,String}()
     main = first(target for (kind, target) in values(read_relations(entries, parts, "")) if kind == "officeDocument")
     s = read_part(entries, parts, main)
     properties = find_tag(s, "workbookPr")
     b = XlsxBook(path, entries, parts, main, read_relations(entries, parts, main), [],
-        properties !== nothing && istrue(attributes(properties), "date1904"), nothing, nothing, Dict(), new)
+        properties !== nothing && istrue(attributes(properties), "date1904"), nothing, nothing, Dict(), new, new ? nothing : hash(bytes))
     for (t, _) in elements(s, "sheet")
         d = attributes(t)
         id = first(v for (k, v) in d if endswith(k, ":id"))
@@ -626,5 +628,5 @@ function save_book(b::XlsxBook)
         data = b.parts[e.name]
         crc32(codeunits(data)) == e.crc || (b.entries[i] = ZipEntry(e.name, codeunits(data)))
     end
-    write_file(b.path, zip_bytes(b.entries))
+    write_file(b, zip_bytes(b.entries))
 end

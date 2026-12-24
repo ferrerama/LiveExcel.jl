@@ -39,7 +39,7 @@ LiveExcel.jl needs Windows, desktop Excel and Julia 1.10 or newer. Only [closed 
 
 ```julia
 using Pkg
-Pkg.add(url = "https://github.com/ferrerama/LiveExcel.jl", rev = "v0.1.0")
+Pkg.add(url = "https://github.com/ferrerama/LiveExcel.jl", rev = "v0.2.0")
 ```
 
 Without `rev`, it follows the development version on `main`.

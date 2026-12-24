@@ -1,5 +1,5 @@
 # Closed files without Excel: must work on any system.
-using DataFrames, Dates
+using DataFrames, Dates, Random
 using LiveExcel: ZipEntry, content, read_zip, zip_bytes
 
 "Edits a file without Excel, on any computer."
@@ -102,6 +102,58 @@ end
         @test_throws "no sheet" edit(wb -> wb.Worksheets("x"), f)
         @test_throws "needs Excel" edit(identity, joinpath(d, "old.xls"))
         write(f, "not a zip"); @test_throws "not an .xlsx" edit(identity, f)
+    end
+end
+
+@testset "nothing is overwritten" begin
+    mktempdir() do d
+        for name in ("a.csv", "a.xlsx")
+            f = joinpath(d, name)
+            set(cell, x) = edit(wb -> wb.Worksheets(1).Range(cell).Value = x, f)
+            set("A1", 1)
+            # Another program saves the file while we edit it: what it wrote stays.
+            @test_throws "changed by another program" edit(f) do wb
+                wb.Worksheets(1).Range("B1").Value = 2
+                set("C1", 3)
+            end
+            @test isequal(edit(wb -> wb.Worksheets(1).Range("A1:C1").Value, f), [1 missing 3])
+            # The same if it creates it.
+            rm(f)
+            @test_throws "changed by another program" edit(f) do wb
+                wb.Worksheets(1).Range("A1").Value = 2
+                set("A1", 5)
+            end
+            @test edit(wb -> wb.Worksheets(1).Range("A1").Value, f) == 5
+            # Saving halfway is not a change made by others.
+            edit(f) do wb
+                wb.Worksheets(1).Range("A1").Value = 6; wb.Save()
+                wb.Worksheets(1).Range("A2").Value = 7
+            end
+            @test edit(wb -> wb.Worksheets(1).Range("A1:A2").Value, f) == [6; 7;;]
+            # If it cannot be saved, the file stays as it was.
+            before = read(f)
+            chmod(f, 0o444)
+            @test_throws "read-only" set("A1", 8)
+            chmod(f, 0o666)
+            @test read(f) == before
+            @test all(in(("a.csv", "a.xlsx")), readdir(d))     # no temporary files left
+
+            # Many writes of any size: every cell has the last thing written on it, and only that.
+            rng, model = MersenneTwister(1), Matrix{Any}(missing, 30, 30)
+            rm(f)
+            for _ in 1:8
+                edit(f) do wb
+                    h = wb.Worksheets(1)
+                    for _ in 1:15
+                        i, j, m, n = rand(rng, 1:24), rand(rng, 1:24), rand(rng, 1:6), rand(rng, 1:6)
+                        x = Any[rand(rng, Any[missing, "00$k", "a,\"b\"\n$k", k + 0.5, isodd(k)]) for k in reshape(1:m*n, m, n)]
+                        put(h.Cells(i, j), x)
+                        model[i:i+m-1, j:j+n-1] = x
+                    end
+                end
+                @test isequal(edit(wb -> wb.Worksheets(1).Range("A1:AD30").Value, f), model)
+            end
+        end
     end
 end
 
