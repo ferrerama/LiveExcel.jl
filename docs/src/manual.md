@@ -156,6 +156,50 @@ h.ExportAsFixedFormat(xlTypePDF, raw"C:\reports\sales.pdf")
 wb.Close(false)                                 # false: without saving
 ```
 
+## Closed files
+
+To change data in a file without opening it on screen, use [`workbook`](@ref) with a `do` block.
+It opens the file, or creates it, runs the block, saves and closes:
+
+```julia
+workbook("sales.xlsx") do wb
+    wb.Worksheets(1).Range("B2").Value = 1500
+end
+
+total = workbook(wb -> wb.Worksheets(1).Range("B10").Value, "sales.xlsx")
+```
+
+- It returns what the block returns. Take out values, not ranges: the workbook is closed at the end.
+- If the block fails, nothing is saved.
+- If the file is already open in the running Excel, the block works on it there. It is saved, along with any change you had pending, and stays open.
+
+If Excel is installed, a hidden Excel edits the `.xlsx`, and everything in this manual is available.
+
+### Without Excel
+
+If Excel is not installed, or with `use_excel = false`, LiveExcel edits `.xlsx` and `.xlsm` files itself, on Windows, Linux and macOS:
+
+```julia
+workbook("sales.xlsx"; use_excel = false) do wb
+    h = wb.Worksheets("January")
+    put(h.Range("A1"), df)
+    h.Range("D2:D50").Formula = "=B2*C2"
+end
+```
+
+- It reads and writes values and formulas, with `Range`, `Cells`, `Offset`, `Resize`, `End`, `CurrentRegion`, `UsedRange`, [`put`](@ref) and [`table`](@ref). The formats, charts and everything else in the file are kept.
+- Excel calculates the formulas when it opens the file. Until then, after a change, reading the result of a formula gives an error; before any change, it gives the last result saved.
+- Text stays as text: `"00123"` is not turned into a number.
+- Formats, new sheets, charts, sorting and the rest need Excel, and say so with an error.
+
+### CSV files
+
+LiveExcel always edits `.csv` files itself. Only the cells you write change; the rest of the file stays as it was, including codes such as `00123`, long numbers and dates.
+
+- It recognizes commas, semicolons and tabs, decimal commas, and UTF-8 or Windows-1252 text.
+- A value in quotes is text. Dates are read and written like `2026-03-04`.
+- A `.csv` has a single sheet, `wb.Worksheets(1)`, and cannot hold formulas.
+
 ## When something goes wrong
 
 | Message | What it means |

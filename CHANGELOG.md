@@ -5,6 +5,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `workbook(path) do wb ... end` edits a closed `.xlsx` or `.csv` file, saves it and closes it.
+- Closed `.xlsx`, `.xlsm` and `.csv` files can be edited without Excel installed, on any system: values and formulas.
+
+### Fixed
+
+- `workbook` creates `.csv`, `.xlsm`, `.xlsb` and `.xls` files in the format of their extension.
+
 ## [0.1.0] - 2026-12-23
 
 First tagged release.

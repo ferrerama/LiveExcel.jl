@@ -26,7 +26,7 @@ end
 
 @testset "every function has a docstring" begin
     documented = Set(b.var for b in keys(Base.Docs.meta(LiveExcel)))
-    own(x) = (x isa Function || x isa Type) && parentmodule(x) === LiveExcel
+    own(x) = (x isa Function || x isa Type && !(x isa Union)) && parentmodule(x) === LiveExcel
     missing_docs = [name for name in names(LiveExcel; all=true)
                     if !startswith(String(name), '#') && !(name in (:eval, :include, :__init__)) &&
                     own(getfield(LiveExcel, name)) && !(name in documented)]

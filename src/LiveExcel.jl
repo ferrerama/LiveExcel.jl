@@ -2,6 +2,7 @@
 module LiveExcel
 
 using Dates
+using Zlib_jll: libz
 
 export excel, workbook, put, table, getprop, on_change, constant, omitted, ExcelError, COMError
 
@@ -610,10 +611,10 @@ function Base.getproperty(o::ExcelObject, s::Symbol)
 end
 
 "The text of `r.Address`, which also takes arguments: `r.Address(false, false)`."
-struct AddressText <: AbstractString
+struct AddressText{O,M} <: AbstractString
     text::String
-    object::ExcelObject
-    member::Member
+    object::O
+    member::M
 end
 (d::AddressText)(args...; kw...) = call_member(d.object, d.member, args, kw)
 Base.ncodeunits(d::AddressText) = ncodeunits(d.text)
@@ -655,7 +656,14 @@ Base.propertynames(o::ExcelObject, private::Bool=false) =
 Base.show(io::IO, o::ExcelObject) = print(io, "Excel.", typeinfo(o).name)
 Base.show(io::IO, p::Pending) = print(io, "Excel.", typeinfo(p.object).name, ".", p.member.name, "(…)")
 
+# ---------------------------------------------------------------- closed files
+
+include("files.jl")
+
 # ---------------------------------------------------------------- whole data
+
+"A range, of Excel or of a file."
+const AnyRange = Union{ExcelObject,FileRange}
 
 """
     put(range, data; header=true)
@@ -663,11 +671,11 @@ Base.show(io::IO, p::Pending) = print(io, "Excel.", typeinfo(p.object).name, "."
 Writes a matrix, a vector (as a column) or a table (`DataFrame`) starting at the first cell
 of `range`, and returns the range it filled. `header` only matters for tables.
 """
-put(r::ExcelObject, x; header=true) = put(r, to_matrix(x, header))
-put(r::ExcelObject, x::AbstractVector; header=true) =
+put(r::AnyRange, x; header=true) = put(r, to_matrix(x, header))
+put(r::AnyRange, x::AbstractVector; header=true) =
     is_rowtable(x) ? put(r, to_matrix(x, header)) : put(r, reshape(x, :, 1))
 "Writes a matrix starting at the first cell of a range."
-function put(r::ExcelObject, m::AbstractMatrix; header=true)
+function put(r::AnyRange, m::AbstractMatrix; header=true)
     target = r.Cells(1, 1).Resize(size(m)...)
     target.Value = m
     target
@@ -684,7 +692,7 @@ is_rowtable(x) = eltype(x) <: NamedTuple       # the rows of Tables.rowtable
 The columns of `range`, with the first row as names: `DataFrame(table(r))`.
 A single cell takes the whole table around it (`CurrentRegion`).
 """
-function table(r::ExcelObject)
+function table(r::AnyRange)
     r.CountLarge == 1 && (r = r.CurrentRegion)
     m = r.Value
     m isa AbstractMatrix && size(m, 1) > 1 || error("a table needs names and at least one row")
@@ -799,16 +807,113 @@ The workbook of that file: uses it if already open, opens it if it exists, creat
 Also starts Excel if needed.
 """
 function workbook(path; xl=get_excel(false, false))
-    path = replace(abspath(path), '/' => '\\')
-    for wb in xl.Workbooks
-        lowercase(wb.FullName) == lowercase(path) && return wb
-    end
+    path = windows_path(path)
+    wb = find_open(xl, path)
+    wb === nothing || return wb
     isfile(path) && return xl.Workbooks.Open(path)
     wb = xl.Workbooks.Add()
-    wb.SaveAs(path; FileFormat=xlOpenXMLWorkbook)
+    wb.SaveAs(path; FileFormat=file_format(path))
     wb
 end
 
+"""
+    workbook("sales.xlsx") do wb
+        wb.Worksheets(1).Range("A1").Value = 5
+    end
+
+Edits a closed file: opens it, or creates it, runs the function, saves and closes.
+Returns what the function returns. If the function fails, nothing is saved.
+
+- `.xlsx` and other Excel files: with a hidden Excel, if it is installed. If not, or with
+  `use_excel=false`, LiveExcel edits the file itself, on any system: values and formulas of
+  `.xlsx` and `.xlsm` files.
+- `.csv`: LiveExcel always edits it itself, and only what is written changes.
+
+If the workbook is already open in the running Excel, the function works on it there; it is
+saved and stays open.
+"""
+function workbook(f::Function, path; use_excel=has_excel())
+    path = windows_path(path)
+    if use_excel
+        Sys.iswindows() || error("LiveExcel only works on Windows, with Excel installed")
+        init_com()
+        xl = running()
+        wb = xl === nothing ? nothing : find_open(xl, path)
+        if wb !== nothing
+            result = f(wb)
+            wb.Save()
+            return result
+        end
+    end
+    if !use_excel || file_format(path) == xlCSVUTF8
+        wb = open_file(path)
+        result = f(wb)
+        wb.Save()
+        return result
+    end
+    try
+        in_hidden_excel(xl -> edit_file(f, xl, path))
+    finally
+        GC.gc()                                     # Excel ends when its objects are released
+    end
+end
+
+"Whether Excel is installed."
+function has_excel()
+    Sys.iswindows() || return false
+    init_com()
+    try
+        excel_clsid()
+        true
+    catch e
+        e isa COMError || rethrow()
+        false
+    end
+end
+
+"Runs `f` with a new hidden Excel, and quits it."
+@noinline function in_hidden_excel(f)
+    xl = launch()
+    try
+        xl.DisplayAlerts = false                    # nobody is there to answer
+        f(xl)
+    finally
+        xl.Quit()
+    end
+end
+
+"Opens or creates a file in a hidden Excel, runs `f` on it and saves it."
+function edit_file(f, xl, path)
+    exists = isfile(path)
+    wb = exists ? xl.Workbooks.Open(path) : xl.Workbooks.Add()
+    try
+        wb.ReadOnly && error("$path is read-only or open in another program")
+        result = f(wb)
+        if !exists
+            wb.SaveAs(path; FileFormat=file_format(path))
+        elseif !wb.Saved
+            wb.Save()
+        end
+        result
+    finally
+        wb.Close(false)
+    end
+end
+
+"The full path of a file, as Excel writes it."
+windows_path(path) = Sys.iswindows() ? replace(abspath(path), '/' => '\\') : abspath(path)
+
+"The workbook of a path among those open in `xl`, or `nothing`."
+function find_open(xl, path)
+    for wb in xl.Workbooks
+        lowercase(wb.FullName) == lowercase(path) && return wb
+    end
+    nothing
+end
+
+"The format in which a file is saved, by its extension."
+file_format(path) = get(Dict(".csv" => xlCSVUTF8, ".xlsm" => xlOpenXMLWorkbookMacroEnabled,
+    ".xlsb" => xlExcel12, ".xls" => xlExcel8), lowercase(splitext(path)[2]), xlOpenXMLWorkbook)
 
 # ---------------------------------------------------------------- events
 

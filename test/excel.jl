@@ -127,6 +127,104 @@ q = wb.Worksheets.Add(); q.Name = "a,b"; q.Range("A1").Value = 7
                 b.Close(false)
             end
         end
+        @testset "closed files" begin
+            mktempdir() do d
+                f = joinpath(d, "closed.xlsx")
+                @test workbook(b -> (b.Worksheets(1).Range("A1").Value = 5; "done"), f) == "done"
+                workbook(b -> b.Worksheets(1).Range("A2").Formula = "=A1*2", f)
+                @test workbook(b -> b.Worksheets(1).Range("A2").Value, f) == 10
+                before = read(f)
+                @test_throws "on purpose" workbook(f) do b
+                    b.Worksheets(1).Range("A1").Value = 6
+                    error("on purpose")
+                end
+                @test read(f) == before                             # a failure saves nothing
+                @test_throws "on purpose" workbook(b -> error("on purpose"), joinpath(d, "no.xlsx"))
+                @test !isfile(joinpath(d, "no.xlsx"))
+                chmod(f, 0o444)
+                @test_throws "read-only" workbook(b -> 1, f)
+                chmod(f, 0o666)
+
+                c = joinpath(d, "data.csv")
+                write(c, "código,n\nñandú €,1\n")                  # UTF-8 without mark
+                before = read(c)
+                @test workbook(b -> b.Worksheets(1).Range("A2").Value, c) == "ñandú €"
+                @test read(c) == before                             # only read: not touched
+                workbook(b -> b.Worksheets(1).Range("B2").Value = 2.5, c)
+                @test read(c, String) == "código,n\nñandú €,2.5\n"
+                workbook(b -> b.Worksheets(1).Range("B2").Value = 3, c)
+                @test read(c, String) == "código,n\nñandú €,3\n"
+                g = joinpath(d, "new.csv")
+                workbook(b -> put(b.Worksheets(1).Range("A1"), ["ñ" 1; "b" 2]), g)
+                @test read(g, String) == "\ufeffñ,1\r\nb,2\r\n"
+            end
+        end
+        @testset "files edited without Excel" begin
+            mktempdir() do d
+                f = joinpath(d, "full.xlsx")
+                a = xl.Workbooks.Add(); s = a.Worksheets(1); s.Name = "Año & más"
+                put(s.Range("A1"), DataFrame(name=["a", "ñ €", "c"], n=[1.5, 2, 3], day=fill(Date(2026, 3, 4), 3)))
+                s.Range("D2:D4").Formula = "=B2*2"                  # a shared formula
+                s.Range("D5").Formula = "=SUM(D2:D4)"
+                s.Range("A1").Font.Bold = true; s.Range("B2").Interior.Color = rgbRed
+                s.Range("B2").NumberFormat = "0.00"; s.Columns(8).Font.Italic = true
+                s.Range("A2").Characters(1, 1).Font.Color = rgbRed
+                g = s.ChartObjects().Add(300, 10, 250, 150).Chart; g.SetSourceData(s.Range("B1:B4"))
+                s.Range("F1:F3").Value = ["k", 1, 2]
+                s.ListObjects.Add(xlSrcRange, s.Range("F1:F3"), omitted, xlYes)
+                s.Range("H1:H2").FormulaArray = "=B2:B3*2"
+                a.Names.Add(Name="rate", RefersTo="=0.5")
+                a.Worksheets.Add(After=s).Range("A1").Formula = "='Año & más'!D5*rate"
+                a.SaveAs(f; FileFormat=xlOpenXMLWorkbook); a.Close(false)
+
+                before = read(f)
+                workbook(f; use_excel=false) do b
+                    w = b.Worksheets("Año & más")
+                    @test w.Range("A2:D2").Value == ["a" 1.5 DateTime(2026, 3, 4) 3.0]
+                    @test w.Range("A3").Value == "ñ €" && w.Range("D5").Value == 13 && w.Range("H1").Value == 3
+                    @test w.Range("D4").Formula == "=B4*2" && b.Worksheets(2).Range("A1").Value == 6.5
+                end
+                @test read(f) == before
+                workbook(f; use_excel=false) do b
+                    w = b.Worksheets(1)
+                    w.Range("B2").Value = 10
+                    w.Range("D2").Value = 7                         # where the shared formula was
+                    w.Range("A8").Value = "nuevo"; w.Range("B8").Value = Date(2026, 12, 31)
+                    w.Range("H9").Value = 1
+                    w.Range("J1").Formula = "=IFS(B2>5,\"yes\",TRUE,\"no\")"
+                    @test_throws "table" w.Range("F1").Value = "z"
+                    @test_throws "array" w.Range("H2").Value = 1
+                end
+                # Excel opens it without repairing it, calculates it, and everything is still there.
+                a = xl.Workbooks.Open(f); s = a.Worksheets(1)
+                @test vec(s.Range("D2:D5").Value) == [7, 4, 6, 17] && s.Range("D3").Formula == "=B3*2"
+                @test a.Worksheets(2).Range("A1").Value == 8.5 && s.Range("J1").Value == "yes"
+                @test vec(s.Range("H1:H2").Value) == [20, 4]
+                @test s.Range("B2").Value == 10 && s.Range("B2").Interior.Color == rgbRed && s.Range("B2").Text == "10.00"
+                @test s.Range("A8").Value == "nuevo" && s.Range("B8").Value == DateTime(2026, 12, 31)
+                @test s.Range("A1").Font.Bold === true && s.Range("H9").Font.Italic === true
+                @test s.Range("A2").Characters(1, 1).Font.Color == rgbRed
+                @test s.ChartObjects().Count == 1 && s.ListObjects.Count == 1
+                a.Close(false)
+
+                n = joinpath(d, "new.xlsx")
+                workbook(n; use_excel=false) do b
+                    w = b.Worksheets(1)
+                    w.Range("A1:A3").Value = Any[1, "00123", " x\n& <"]
+                    w.Range("A4").Formula = "=A1+1"; w.Range("A5").Value = Date(2026, 1, 2); w.Range("A6").Value = NaN
+                    w.Range("A7").Value = Time(6)
+                end
+                a = xl.Workbooks.Open(n)
+                @test vec(a.Worksheets(1).Range("A1:A6").Value) == [1, "00123", " x\n& <", 2, DateTime(2026, 1, 2), ExcelError(2036)]
+                @test a.Worksheets(1).Range("A7").Value2 == 0.25
+                a.Close(false)
+                m = joinpath(d, "new.xlsm")
+                workbook(b -> b.Worksheets(1).Range("A1").Value = 1, m; use_excel=false)
+                a = xl.Workbooks.Open(m); @test a.Worksheets(1).Range("A1").Value == 1
+                @test_throws "open in another program" workbook(b -> b.Worksheets(1).Range("A1").Value = 2, m; use_excel=false)
+                a.Close(false)
+            end
+        end
         @testset "tables" begin
             t = wb.Worksheets("Other")
             df = DataFrame(date=[Date(2026, 1, 31), Date(2026, 2, 28)], sales=[10.5, missing],
@@ -210,6 +308,12 @@ q = wb.Worksheets.Add(); q.Name = "a,b"; q.Range("A1").Value = 7
         # With another Excel open, excel() could attach to that one: not tested.
         other_open || @testset "running and busy" begin
             @test excel().Hwnd == xl.Hwnd
+            mktempdir() do d                          # already open: works on it and leaves it open
+                a = workbook(joinpath(d, "open.xlsx"); xl)
+                workbook(b -> b.Worksheets(1).Range("A1").Value = 5, joinpath(d, "open.xlsx"))
+                @test a.Worksheets(1).Range("A1").Value == 5 && a.Saved
+                a.Close(false)
+            end
             w = LiveExcel.find_window(LiveExcel.find_window(Ptr{Cvoid}(xl.Hwnd), "XLDESK"), "EXCEL7")
             key(k) = ccall((:PostMessageW, "user32"), stdcall, Int32,
                 (Ptr{Cvoid}, UInt32, UInt, Int), w, 0x100, k, 0)

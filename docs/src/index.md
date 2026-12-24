@@ -23,7 +23,7 @@ h.Range("A4").Font.Bold = true
 ## Requirements
 
 Windows, desktop Excel and Julia 1.10 or newer.
-The package loads on other systems, but there `excel()` gives an error.
+On other systems `excel()` gives an error, but [closed files](manual.md#Closed-files) can be edited.
 
 It talks to Excel directly over COM, with `ccall`.
-Its only dependency is `Dates`, from Julia's standard library.
+Its only dependencies, `Dates` and `Zlib_jll`, come with Julia.

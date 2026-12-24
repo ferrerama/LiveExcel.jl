@@ -35,7 +35,7 @@ end
 
 ## Installation
 
-LiveExcel.jl needs Windows, desktop Excel and Julia 1.10 or newer. It is installed from GitHub:
+LiveExcel.jl needs Windows, desktop Excel and Julia 1.10 or newer. Only [closed files](#also-closed-files) can be edited without Excel. It is installed from GitHub:
 
 ```julia
 using Pkg
@@ -45,7 +45,7 @@ Pkg.add(url = "https://github.com/ferrerama/LiveExcel.jl", rev = "v0.1.0")
 Without `rev`, it follows the development version on `main`.
 Releases and their changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
-It talks to Excel directly over COM. Its only dependency is `Dates`, from Julia's standard library.
+It talks to Excel directly over COM. Its only dependencies, `Dates` and `Zlib_jll`, come with Julia.
 
 ## Functions
 
@@ -53,6 +53,7 @@ It talks to Excel directly over COM. Its only dependency is `Dates`, from Julia'
 |---|---|
 | `excel()` | The running Excel, or a new one if there is none |
 | `workbook(path)` | The workbook of a file: uses it, opens it or creates it |
+| `workbook(f, path)` | Edits a closed file, with or without Excel installed |
 | `put(range, data)` | Writes a `DataFrame`, matrix or vector starting at that cell |
 | `table(range)` | Reads a table, with the first row as names |
 | `on_change(f, range)` | Calls `f` when the range changes |
@@ -74,9 +75,18 @@ The assumptions, in blue, are typed in Excel. Julia computes the forecast, the c
 
 To present a valuation as a LaTeX report instead, see [juliatex](https://github.com/ferrerama/juliaTex).
 
-## When to use another package
+## Also: closed files
 
-LiveExcel.jl works with an open Excel. To read or write `.xlsx` files without Excel, or on Linux and macOS, use [XLSX.jl](https://github.com/JuliaData/XLSX.jl).
+LiveExcel.jl is made for a live Excel. When all you need is to change some data in a file, `workbook` with a `do` block edits it without opening it on screen:
+
+```julia
+workbook("sales.xlsx") do wb                    # or "sales.csv"
+    wb.Worksheets(1).Range("B2").Value = 1500
+end
+```
+
+This works even without Excel installed, also on Linux and macOS, for the values and formulas of `.xlsx`, `.xlsm` and `.csv` files.
+See [Closed files](docs/src/manual.md#Closed-files) in the manual.
 
 ## Running the tests
 
@@ -85,7 +95,7 @@ using Pkg
 Pkg.test("LiveExcel")
 ```
 
-GitHub's runners do not have Excel. There, CI checks that the package loads on Linux and Windows and tests the COM layer with another Windows object.
+GitHub's runners do not have Excel. There, CI checks on Linux and Windows that the package loads and that closed files are edited, and tests the COM layer with another Windows object.
 The tests that drive Excel run on any computer that has it installed.
 
 ## License
