@@ -4,7 +4,7 @@
 [![docs dev](https://img.shields.io/badge/docs-dev-blue.svg)](https://ferrerama.github.io/LiveExcel.jl/dev/)
 [![CI](https://github.com/ferrerama/LiveExcel.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/ferrerama/LiveExcel.jl/actions/workflows/CI.yml)
 [![Aqua QA](https://raw.githubusercontent.com/JuliaTesting/Aqua.jl/master/badge.svg)](https://github.com/JuliaTesting/Aqua.jl)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: PolyForm Noncommercial](https://img.shields.io/badge/License-PolyForm%20Noncommercial-orange.svg)](LICENSE)
 [![Julia](https://img.shields.io/badge/Julia-1.10%2B-9558B2?logo=julia)](https://julialang.org)
 
 Drive a running Excel from Julia, with the same syntax as VBA.
@@ -100,4 +100,4 @@ The tests that drive Excel run on any computer that has it installed.
 
 ## License
 
-LiveExcel.jl is licensed under the [MIT License](LICENSE).
+Free to use, study and modify for any noncommercial purpose (personal use, research, teaching, nonprofits, government). Selling it, or using it in a commercial product or service, is not allowed without a separate license from the author. See the [PolyForm Noncommercial License 1.0.0](LICENSE).
