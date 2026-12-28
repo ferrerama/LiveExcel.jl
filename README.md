@@ -68,7 +68,7 @@ Everything else is Excel's own object model, with its usual names and constants.
 
 ## Application: a live company valuation
 
-[`examples/valuation.jl`](examples/valuation.jl) combines LiveExcel.jl with [CorporateFinance.jl](https://github.com/ferrerama/CorporateFinance.jl).
+[`examples/valuation.jl`](examples/valuation.jl) combines LiveExcel.jl with [CorporateValuation.jl](https://github.com/ferrerama/CorporateValuation.jl).
 The assumptions, in blue, are typed in Excel. Julia computes the forecast, the cost of capital, the DCF and the value per share, and updates everything on every change.
 
 ![Company valuation in Excel, calculated by Julia](docs/src/assets/valuation.png)

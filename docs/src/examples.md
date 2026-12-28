@@ -1,6 +1,6 @@
 # Example: a company valuation
 
-[CorporateFinance.jl](https://github.com/ferrerama/CorporateFinance.jl) goes from the cost of capital to the equity value of a company.
+[CorporateValuation.jl](https://github.com/ferrerama/CorporateValuation.jl) goes from the cost of capital to the equity value of a company.
 With LiveExcel, the assumptions stay in Excel, where they are easy to review and discuss, and the calculations are done by tested Julia functions.
 
 ![Company valuation in Excel, calculated by Julia](assets/valuation.png)
@@ -13,7 +13,7 @@ Change any of them and Julia updates the forecast, the value per share, the sens
 ```julia
 using Pkg
 Pkg.add(url = "https://github.com/ferrerama/LiveExcel.jl")
-Pkg.add(url = "https://github.com/ferrerama/CorporateFinance.jl")
+Pkg.add(url = "https://github.com/ferrerama/CorporateValuation.jl")
 ```
 
 Download [`valuation.jl`](https://github.com/ferrerama/LiveExcel.jl/blob/main/examples/valuation.jl) and run it from the Julia console:
@@ -32,18 +32,18 @@ It watches the sheet while the console is open. `close(v1)` and `close(v2)` stop
 3. `value_company` calls `unlever_beta`, `relever_beta`, `capm`, `wacc`, `dcf_valuation`, `equity_value` and `dcf_sensitivity`, and writes the results.
 4. `on_change` calls `update` every time an assumption changes.
 
-If an assumption makes no sense, such as a growth rate above the WACC, CorporateFinance.jl rejects it: the error is shown in Julia and the sheet keeps the last valid results.
+If an assumption makes no sense, such as a growth rate above the WACC, CorporateValuation.jl rejects it: the error is shown in Julia and the sheet keeps the last valid results.
 
 ## The code
 
 ```julia
-# Company valuation: Excel holds the assumptions, CorporateFinance.jl does the valuation.
+# Company valuation: Excel holds the assumptions, CorporateValuation.jl does the valuation.
 # Change any blue number on the sheet and the forecast, the value per share, the sensitivity
 # table and the chart are updated.
 #
 #   using Pkg
-#   Pkg.add(url = "https://github.com/ferrerama/CorporateFinance.jl")
-using LiveExcel, CorporateFinance
+#   Pkg.add(url = "https://github.com/ferrerama/CorporateValuation.jl")
+using LiveExcel, CorporateValuation
 
 h = workbook(joinpath(@__DIR__, "valuation.xlsx")).Worksheets(1)
 

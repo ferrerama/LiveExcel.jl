@@ -1,10 +1,10 @@
-# Company valuation: Excel holds the assumptions, CorporateFinance.jl does the valuation.
+# Company valuation: Excel holds the assumptions, CorporateValuation.jl does the valuation.
 # Change any blue number on the sheet and the forecast, the value per share, the sensitivity
 # table and the chart are updated.
 #
 #   using Pkg
-#   Pkg.add(url = "https://github.com/ferrerama/CorporateFinance.jl")
-using LiveExcel, CorporateFinance
+#   Pkg.add(url = "https://github.com/ferrerama/CorporateValuation.jl")
+using LiveExcel, CorporateValuation
 
 h = workbook(joinpath(@__DIR__, "valuation.xlsx")).Worksheets(1)
 

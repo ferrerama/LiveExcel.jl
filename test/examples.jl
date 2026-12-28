@@ -28,8 +28,8 @@ function eventually(f)
     f()
 end
 
-# CorporateFinance.jl is not a dependency: this runs only where it is installed.
-if Base.find_package("CorporateFinance") !== nothing
+# CorporateValuation.jl is not a dependency: this runs only where it is installed.
+if Base.find_package("CorporateValuation") !== nothing
     @testset "valuation example" begin
         run_example("valuation.jl") do m, h
             # The value per share, calculated again by hand.
