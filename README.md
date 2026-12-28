@@ -73,7 +73,7 @@ The assumptions, in blue, are typed in Excel. Julia computes the forecast, the c
 
 ![Company valuation in Excel, calculated by Julia](docs/src/assets/valuation.png)
 
-To present a valuation as a LaTeX report instead, see [juliatex](https://github.com/ferrerama/juliaTex).
+To present a valuation as a PDF report instead, see [juliaMd](https://github.com/ferrerama/juliaMd) (written in Markdown) or [juliatex](https://github.com/ferrerama/juliaTex) (in LaTeX).
 
 ## Also: closed files
 
